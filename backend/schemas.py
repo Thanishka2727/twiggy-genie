@@ -139,3 +139,17 @@ class EvalTokenRequest(BaseModel):
 
 class EvalTokenResponse(BaseModel):
     token: str
+
+
+class AddCartItemRequest(BaseModel):
+    dish_id: str = Field(min_length=1)
+    quantity: int = Field(default=1, ge=1)
+
+
+class UpdateCartItemRequest(BaseModel):
+    quantity: int = Field(ge=0)
+
+
+class PlaceOrderRequest(BaseModel):
+    confirmation_id: str = Field(min_length=1)
+    confirm_high_value: bool = False

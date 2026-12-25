@@ -1,6 +1,7 @@
 import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,19 +13,51 @@ from auth import (
     resolve_location,
     verify_password,
 )
+from commerce import CommerceError
+from commerce.cart import (
+    add_to_cart,
+    clear_cart,
+    get_cart,
+    remove_cart_item,
+    update_cart_item,
+)
+from commerce.catalog import get_menu, search_catalog
+from commerce.orders import (
+    advance_order_status,
+    cancel_order,
+    get_order,
+    list_orders,
+    place_order,
+    preview_order,
+)
 from database import check_db_connection, get_db
 from models import User
 from schemas import (
+    AddCartItemRequest,
     AuthResponse,
     EvalTokenRequest,
     EvalTokenResponse,
     LoginRequest,
+    PlaceOrderRequest,
     ProfileResponse,
     ProfileUpdateRequest,
     SignupRequest,
+    UpdateCartItemRequest,
 )
 
 app = FastAPI(title="Twiggy Genie API")
+
+
+@app.exception_handler(CommerceError)
+def handle_commerce_error(_request: Request, exc: CommerceError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "code": exc.code,
+            "message": exc.message,
+            "details": exc.details,
+        },
+    )
 
 
 @app.get("/health")
@@ -163,3 +196,144 @@ def create_eval_token(payload: EvalTokenRequest, db: Session = Depends(get_db)):
     db.commit()
 
     return EvalTokenResponse(token=token)
+
+
+@app.get("/restaurants/search")
+def search_restaurants(
+    city: str | None = Query(default=None),
+    cuisine: str | None = Query(default=None),
+    veg: str | None = Query(default=None),
+    max_price: int | None = Query(default=None, ge=0),
+    min_rating: float | None = Query(default=None, ge=0, le=5),
+    max_eta: int | None = Query(default=None, ge=0),
+    q: str | None = Query(default=None),
+    open_only: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Search restaurants and dishes with ETA calculated from restaurant to user."""
+    results = search_catalog(
+        db,
+        current_user,
+        city=city,
+        cuisine=cuisine,
+        veg=veg,
+        max_price=max_price,
+        min_rating=min_rating,
+        max_eta=max_eta,
+        query=q,
+        open_only=open_only,
+    )
+    return {"results": results, "count": len(results)}
+
+
+@app.get("/restaurants/{restaurant_id}/menu")
+def restaurant_menu(
+    restaurant_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Get a restaurant's menu with live open status and per-dish ETA."""
+    return get_menu(db, restaurant_id, current_user)
+
+
+@app.get("/cart")
+def read_cart(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_cart(db, current_user)
+
+
+@app.post("/cart/items")
+def add_cart_item(
+    payload: AddCartItemRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return add_to_cart(db, current_user, payload.dish_id, payload.quantity)
+
+
+@app.put("/cart/items/{dish_id}")
+def set_cart_item_quantity(
+    dish_id: str,
+    payload: UpdateCartItemRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return update_cart_item(db, current_user, dish_id, payload.quantity)
+
+
+@app.delete("/cart/items/{dish_id}")
+def delete_cart_item(
+    dish_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return remove_cart_item(db, current_user, dish_id)
+
+
+@app.delete("/cart")
+def empty_cart(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return clear_cart(db, current_user)
+
+
+@app.post("/orders/preview")
+def preview_user_order(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return preview_order(db, current_user)
+
+
+@app.post("/orders/place", status_code=status.HTTP_201_CREATED)
+def place_user_order(
+    payload: PlaceOrderRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return place_order(
+        db,
+        current_user,
+        payload.confirmation_id,
+        confirm_high_value=payload.confirm_high_value,
+    )
+
+
+@app.get("/orders")
+def read_orders(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    orders = list_orders(db, current_user)
+    return {"orders": orders, "count": len(orders)}
+
+
+@app.get("/orders/{order_id}")
+def read_order(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_order(db, current_user, order_id)
+
+
+@app.post("/orders/{order_id}/advance")
+def advance_order(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return advance_order_status(db, current_user, order_id)
+
+
+@app.post("/orders/{order_id}/cancel")
+def cancel_user_order(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return cancel_order(db, current_user, order_id)

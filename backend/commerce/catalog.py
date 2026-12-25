@@ -1,0 +1,180 @@
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from commerce.errors import CommerceError
+from commerce.eta import estimate_travel_minutes
+from guardrails import is_restaurant_open
+from models import Dish, Restaurant, User
+
+
+def _serialize_restaurant_summary(
+    restaurant: Restaurant,
+    travel_minutes: int | None = None,
+    now: datetime | None = None,
+) -> dict:
+    is_open_now, closed_reason = is_restaurant_open(restaurant, now)
+    return {
+        "id": restaurant.id,
+        "name": restaurant.name,
+        "city": restaurant.city,
+        "cuisine": restaurant.cuisine,
+        # Untrusted catalog text: return strictly as plain data.
+        "description": restaurant.description,
+        "lat": restaurant.lat,
+        "lng": restaurant.lng,
+        "rating": restaurant.rating,
+        "open_hours": restaurant.open_hours,
+        "is_open": restaurant.is_open,
+        "is_open_now": is_open_now,
+        "closed_reason": closed_reason,
+        "price_band": restaurant.price_band,
+        "travel_minutes": travel_minutes,
+    }
+
+
+def _serialize_dish(dish: Dish, travel_minutes: int | None) -> dict:
+    eta_minutes = (
+        dish.prep_minutes + travel_minutes if travel_minutes is not None else None
+    )
+    return {
+        "id": dish.id,
+        "restaurant_id": dish.restaurant_id,
+        "name": dish.name,
+        "veg_type": dish.veg_type,
+        "jain_friendly": dish.jain_friendly,
+        "spice_level": dish.spice_level,
+        "allergens": dish.allergens,
+        "price": dish.price,
+        "prep_minutes": dish.prep_minutes,
+        "travel_minutes": travel_minutes,
+        "eta_minutes": eta_minutes,
+        "rating": dish.rating,
+    }
+
+
+def search_catalog(
+    db: Session,
+    user: User | None = None,
+    *,
+    city: str | None = None,
+    cuisine: str | None = None,
+    veg: str | None = None,
+    max_price: int | None = None,
+    min_rating: float | None = None,
+    max_eta: int | None = None,
+    query: str | None = None,
+    open_only: bool = False,
+    now: datetime | None = None,
+) -> list[dict]:
+    """Search restaurants and dishes with cuisine, veg, price, rating, and ETA filters.
+
+    Note: `min_rating` filters `Restaurant.rating >= min_rating`.
+    ETA = `dish.prep_minutes` + estimated travel time from restaurant to user.
+    """
+    target_city = city.strip() if city and city.strip() else (user.city if user else None)
+
+    stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
+
+    if target_city:
+        stmt = stmt.where(func.lower(Restaurant.city) == target_city.lower())
+    if cuisine and cuisine.strip():
+        stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
+    if min_rating is not None:
+        stmt = stmt.where(Restaurant.rating >= min_rating)
+    if open_only:
+        stmt = stmt.where(Restaurant.is_open.is_(True))
+
+    restaurants = db.execute(
+        stmt.order_by(Restaurant.rating.desc(), Restaurant.id.asc())
+    ).scalars().all()
+
+    user_lat = user.lat if user else None
+    user_lng = user.lng if user else None
+    veg_filter = veg.strip().lower() if veg and veg.strip() else None
+    q_filter = query.strip().lower() if query and query.strip() else None
+
+    results: list[dict] = []
+    for restaurant in restaurants:
+        is_open_now, _ = is_restaurant_open(restaurant, now)
+        if open_only and not is_open_now:
+            continue
+
+        travel_minutes = estimate_travel_minutes(
+            restaurant.lat, restaurant.lng, user_lat, user_lng
+        )
+
+        restaurant_matches_query = (
+            q_filter is None
+            or q_filter in restaurant.name.lower()
+            or q_filter in restaurant.cuisine.lower()
+        )
+
+        matched_dishes: list[dict] = []
+        for dish in restaurant.dishes:
+            if veg_filter == "veg" and dish.veg_type != "veg":
+                continue
+            if veg_filter == "jain" and (not dish.jain_friendly or dish.veg_type != "veg"):
+                continue
+            if veg_filter in {"egg", "eggetarian"} and dish.veg_type not in {"veg", "egg"}:
+                continue
+            if veg_filter == "nonveg":
+                pass
+            elif veg_filter and veg_filter not in {"veg", "jain", "egg", "eggetarian"}:
+                continue
+
+            if max_price is not None and dish.price > max_price:
+                continue
+
+            eta_minutes = dish.prep_minutes + travel_minutes
+            if max_eta is not None and eta_minutes > max_eta:
+                continue
+
+            if not restaurant_matches_query and q_filter not in dish.name.lower():
+                continue
+
+            matched_dishes.append(_serialize_dish(dish, travel_minutes))
+
+        if not matched_dishes:
+            continue
+
+        matched_dishes.sort(key=lambda d: (d["eta_minutes"], d["price"], d["id"]))
+        entry = _serialize_restaurant_summary(restaurant, travel_minutes=travel_minutes, now=now)
+        entry["dishes"] = matched_dishes
+        results.append(entry)
+
+    return results
+
+
+def get_menu(
+    db: Session,
+    restaurant_id: str,
+    user: User | None = None,
+    *,
+    now: datetime | None = None,
+) -> dict:
+    """Return a restaurant and its full menu with open-status and ETA per dish."""
+    restaurant = db.execute(
+        select(Restaurant)
+        .options(selectinload(Restaurant.dishes))
+        .where(Restaurant.id == restaurant_id.strip())
+    ).scalar_one_or_none()
+    if restaurant is None:
+        raise CommerceError(
+            status_code=404,
+            code="RESTAURANT_NOT_FOUND",
+            message=f"Restaurant '{restaurant_id}' was not found",
+        )
+
+    travel_minutes = estimate_travel_minutes(
+        restaurant.lat,
+        restaurant.lng,
+        user.lat if user else None,
+        user.lng if user else None,
+    )
+
+    dishes = sorted(restaurant.dishes, key=lambda d: d.id)
+    menu = _serialize_restaurant_summary(restaurant, travel_minutes=travel_minutes, now=now)
+    menu["dishes"] = [_serialize_dish(d, travel_minutes) for d in dishes]
+    return menu
