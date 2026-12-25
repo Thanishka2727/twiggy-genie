@@ -154,3 +154,8 @@ class UpdateCartItemRequest(BaseModel):
 class PlaceOrderRequest(BaseModel):
     confirmation_id: str = Field(min_length=1)
     confirm_high_value: bool = False
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1)
+    thread_id: str | None = None

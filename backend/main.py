@@ -4,12 +4,14 @@ import logging
 import os
 import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from agent import run_chat_stream
 from auth import (
+    extract_bearer_token,
     generate_token,
     get_current_user,
     hash_password,
@@ -41,6 +43,7 @@ from models import User
 from schemas import (
     AddCartItemRequest,
     AuthResponse,
+    ChatRequest,
     EvalTokenRequest,
     EvalTokenResponse,
     LoginRequest,
@@ -418,6 +421,36 @@ def cancel_user_order(
     db: Session = Depends(get_db),
 ):
     return cancel_order(db, current_user, order_id)
+
+
+@app.post("/chat")
+async def chat_with_agent(
+    payload: ChatRequest,
+    authorization: str | None = Header(default=None),
+    current_user: User = Depends(get_current_user),
+):
+    """Stream LangGraph + Gemini replies, tool calls, and confirmation interrupts via SSE."""
+    user_token = extract_bearer_token(authorization)
+    if not user_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing bearer token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return StreamingResponse(
+        run_chat_stream(
+            user_id=current_user.id,
+            user_token=user_token,
+            message=payload.message,
+            thread_id=payload.thread_id,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # Mount the MCP Streamable HTTP sub-app last so all REST routes match first

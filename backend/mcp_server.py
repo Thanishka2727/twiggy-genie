@@ -5,8 +5,8 @@ from typing import Any
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -256,7 +256,7 @@ def _get_auth_urls() -> tuple[str, str]:
 
 _issuer_url, _resource_server_url = _get_auth_urls()
 
-mcp_server = MCPServer(
+mcp_server = FastMCP(
     name="Twiggy Genie",
     instructions=(
         "Food ordering tools for Twiggy Genie. Always call preview_order and get "
@@ -270,6 +270,10 @@ mcp_server = MCPServer(
         resource_server_url=_resource_server_url,
         validate_token_resource=False,
     ),
+    streamable_http_path="/mcp",
+    json_response=True,
+    stateless_http=True,
+    transport_security=build_transport_security_settings(),
 )
 
 
@@ -480,9 +484,4 @@ def cancel_order_tool(order_id: int) -> OrderOutput:
 # Build the Streamable HTTP ASGI sub-app served directly at /mcp.
 # Allowed hosts/origins come from env vars (MCP_ALLOWED_HOSTS, MCP_ALLOWED_ORIGINS,
 # and optional RENDER_EXTERNAL_HOSTNAME on Render).
-mcp_app = mcp_server.streamable_http_app(
-    streamable_http_path="/mcp",
-    json_response=True,
-    stateless_http=True,
-    transport_security=build_transport_security_settings(),
-)
+mcp_app = mcp_server.streamable_http_app()
