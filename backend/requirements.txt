@@ -4,5 +4,6 @@ sqlalchemy
 psycopg[binary]
 python-dotenv
 bcrypt
+mcp
 pytest
 httpx

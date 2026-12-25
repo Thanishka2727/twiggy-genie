@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
@@ -31,6 +32,7 @@ from commerce.orders import (
     preview_order,
 )
 from database import check_db_connection, get_db
+from mcp_server import mcp_app, mcp_server
 from models import User
 from schemas import (
     AddCartItemRequest,
@@ -45,7 +47,15 @@ from schemas import (
     UpdateCartItemRequest,
 )
 
-app = FastAPI(title="Twiggy Genie API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Run the MCP Streamable HTTP session manager for the lifetime of FastAPI."""
+    async with mcp_server.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie API", lifespan=lifespan)
 
 
 @app.exception_handler(CommerceError)
@@ -337,3 +347,8 @@ def cancel_user_order(
     db: Session = Depends(get_db),
 ):
     return cancel_order(db, current_user, order_id)
+
+
+# Mount the MCP Streamable HTTP sub-app last so all REST routes match first
+# and POST /mcp reaches the MCP handler directly without a 307 redirect.
+app.mount("/", mcp_app)
