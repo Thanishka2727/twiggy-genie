@@ -5,6 +5,7 @@ import os
 import uuid
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -106,6 +107,20 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Twiggy Genie API", lifespan=lifespan)
+
+DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+_raw_cors_origins = os.getenv("CORS_ALLOWED_ORIGINS", "").strip() or DEFAULT_CORS_ORIGINS
+CORS_ALLOWED_ORIGINS = [
+    origin.strip() for origin in _raw_cors_origins.split(",") if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.exception_handler(CommerceError)
