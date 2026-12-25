@@ -251,7 +251,8 @@ class Order(Base):
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
-        default="placed",
+        default="PLACED",
+        server_default="PLACED",
         index=True,
     )
     total: Mapped[int] = mapped_column(Integer, nullable=False)
