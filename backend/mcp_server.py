@@ -1,6 +1,6 @@
 import json
 import os
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
@@ -8,7 +8,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -277,29 +277,90 @@ mcp_server = FastMCP(
 )
 
 
+CityEnum = Literal["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"]
+CuisineEnum = Literal[
+    "Biryani",
+    "Chinese",
+    "Desserts",
+    "Healthy",
+    "North Indian",
+    "Seafood",
+    "South Indian",
+    "Street Food",
+]
+VegEnum = Literal["veg", "jain", "egg", "eggetarian", "nonveg"]
+
+
 @mcp_server.tool(
     name="search_restaurants",
     description=(
         "Search restaurants and safe matching dishes in the user's city by default. "
         "Automatically excludes dishes that violate the user's diet or allergens. "
-        "Supports city, cuisine, veg, dish_name, max_price, spice_level, "
-        "max_spice_level, min_rating, max_eta, query, and open_only. "
-        "ETA equals prep minutes plus travel time from the restaurant to the user. "
-        "Never returns raw restaurant descriptions."
+        "Use strict values for veg ('veg', 'jain', 'egg', 'eggetarian', 'nonveg'), "
+        "city, and cuisine. For 'spicy', set min_spice_level=3. For 'mild', set "
+        "max_spice_level=2. ETA equals prep minutes plus travel time from the "
+        "restaurant to the user. Never returns raw restaurant descriptions."
     ),
 )
 def search_restaurants_tool(
-    city: str | None = None,
-    cuisine: str | None = None,
-    veg: str | None = None,
-    dish_name: str | None = None,
-    max_price: int | None = None,
-    spice_level: int | None = None,
-    max_spice_level: int | None = None,
-    min_rating: float | None = None,
-    max_eta: int | None = None,
-    query: str | None = None,
-    open_only: bool = False,
+    city: CityEnum | None = Field(
+        default=None,
+        description="Optional city (defaults to the user's profile city).",
+    ),
+    cuisine: CuisineEnum | None = Field(
+        default=None,
+        description="Optional cuisine category.",
+    ),
+    veg: VegEnum | None = Field(
+        default=None,
+        description="Optional dietary filter: 'veg', 'jain', 'egg', 'eggetarian', or 'nonveg'.",
+    ),
+    dish_name: str | None = Field(
+        default=None,
+        description="Optional substring to match dish names.",
+    ),
+    max_price: int | None = Field(
+        default=None,
+        ge=0,
+        description="Maximum dish price in rupees.",
+    ),
+    spice_level: int | None = Field(
+        default=None,
+        ge=0,
+        le=5,
+        description="Exact spice level from 0 (no spice) to 5 (very spicy).",
+    ),
+    min_spice_level: int | None = Field(
+        default=None,
+        ge=0,
+        le=5,
+        description="Minimum spice level (0-5). Use 3 when the user asks for spicy food.",
+    ),
+    max_spice_level: int | None = Field(
+        default=None,
+        ge=0,
+        le=5,
+        description="Maximum spice level (0-5). Use 2 when the user asks for mild food.",
+    ),
+    min_rating: float | None = Field(
+        default=None,
+        ge=0,
+        le=5,
+        description="Minimum restaurant rating (0-5).",
+    ),
+    max_eta: int | None = Field(
+        default=None,
+        ge=0,
+        description="Maximum total delivery ETA in minutes.",
+    ),
+    query: str | None = Field(
+        default=None,
+        description="Optional free-text search across restaurant name, cuisine, or dish name.",
+    ),
+    open_only: bool = Field(
+        default=False,
+        description="If true, only include restaurants currently open in Asia/Kolkata.",
+    ),
 ) -> SearchRestaurantsOutput:
     with SessionLocal() as db:
         user = _get_authenticated_user(db)
@@ -313,6 +374,7 @@ def search_restaurants_tool(
                 dish_name=dish_name,
                 max_price=max_price,
                 spice_level=spice_level,
+                min_spice_level=min_spice_level,
                 max_spice_level=max_spice_level,
                 min_rating=min_rating,
                 max_eta=max_eta,
@@ -334,16 +396,22 @@ def search_restaurants_tool(
     description=(
         "Get a restaurant's menu with live open status (Asia/Kolkata) and per-dish ETA. "
         "Automatically excludes dishes that violate the user's diet or allergens. "
-        "Supports optional dish_name, max_price, spice_level, and max_spice_level filters. "
-        "Never returns raw restaurant descriptions."
+        "Supports dish_name, max_price, spice_level, min_spice_level (use 3 for spicy), "
+        "and max_spice_level. Never returns raw restaurant descriptions."
     ),
 )
 def get_menu_tool(
     restaurant_id: str,
     dish_name: str | None = None,
-    max_price: int | None = None,
-    spice_level: int | None = None,
-    max_spice_level: int | None = None,
+    max_price: int | None = Field(default=None, ge=0),
+    spice_level: int | None = Field(default=None, ge=0, le=5),
+    min_spice_level: int | None = Field(
+        default=None,
+        ge=0,
+        le=5,
+        description="Minimum spice level (0-5). Use 3 when the user asks for spicy food.",
+    ),
+    max_spice_level: int | None = Field(default=None, ge=0, le=5),
 ) -> MenuOutput:
     with SessionLocal() as db:
         user = _get_authenticated_user(db)
@@ -355,6 +423,7 @@ def get_menu_tool(
                 dish_name=dish_name,
                 max_price=max_price,
                 spice_level=spice_level,
+                min_spice_level=min_spice_level,
                 max_spice_level=max_spice_level,
                 enforce_user_guardrails=True,
             )
@@ -429,7 +498,9 @@ def preview_order_tool() -> PreviewOrderOutput:
     description=(
         "Place a COD order using an unused, unexpired confirmation_id from preview_order "
         "for the same user and unchanged cart. Totals above Rs 2000 also require "
-        "confirm_high_value=true."
+        "confirm_high_value=true. In the chat agent, call this directly when the user "
+        "asks to order — the graph intercepts it, fetches a fresh preview, and prompts "
+        "the user to confirm once (twice above Rs 2000)."
     ),
 )
 def place_order_tool(

@@ -266,6 +266,7 @@ def search_restaurants(
     dish_name: str | None = Query(default=None),
     max_price: int | None = Query(default=None, ge=0),
     spice_level: int | None = Query(default=None, ge=0, le=5),
+    min_spice_level: int | None = Query(default=None, ge=0, le=5),
     max_spice_level: int | None = Query(default=None, ge=0, le=5),
     min_rating: float | None = Query(default=None, ge=0, le=5),
     max_eta: int | None = Query(default=None, ge=0),
@@ -284,6 +285,7 @@ def search_restaurants(
         dish_name=dish_name,
         max_price=max_price,
         spice_level=spice_level,
+        min_spice_level=min_spice_level,
         max_spice_level=max_spice_level,
         min_rating=min_rating,
         max_eta=max_eta,
@@ -299,6 +301,7 @@ def restaurant_menu(
     dish_name: str | None = Query(default=None),
     max_price: int | None = Query(default=None, ge=0),
     spice_level: int | None = Query(default=None, ge=0, le=5),
+    min_spice_level: int | None = Query(default=None, ge=0, le=5),
     max_spice_level: int | None = Query(default=None, ge=0, le=5),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -311,6 +314,7 @@ def restaurant_menu(
         dish_name=dish_name,
         max_price=max_price,
         spice_level=spice_level,
+        min_spice_level=min_spice_level,
         max_spice_level=max_spice_level,
     )
 

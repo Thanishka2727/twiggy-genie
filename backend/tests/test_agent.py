@@ -128,7 +128,8 @@ def test_hinglish_and_english_confirmation_parser():
 def test_gemini_config_reads_env(monkeypatch):
     monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    assert get_gemini_config() == ("test-key", DEFAULT_GEMINI_MODEL)
+    assert DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
+    assert get_gemini_config() == ("test-key", "gemini-3.5-flash-lite")
 
     monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
     assert get_gemini_config() == ("test-key", "gemini-2.5-flash-lite")
@@ -136,6 +137,14 @@ def test_gemini_config_reads_env(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GOOGLE_API_KEY"):
         get_gemini_config()
+
+
+def test_system_prompt_single_yes_and_spicy_rule():
+    from agent.prompts import SYSTEM_PROMPT
+
+    assert "min_spice_level=3" in SYSTEM_PROMPT
+    assert "do NOT ask for confirmation in text first" in SYSTEM_PROMPT
+    assert "place_order" in SYSTEM_PROMPT
 
 
 def test_interrupt_blocks_model_from_calling_place_order_and_respects_no():

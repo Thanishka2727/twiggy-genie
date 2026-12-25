@@ -296,3 +296,46 @@ def test_eval_token_creates_fresh_user_with_city_average(cleanup_users):
         assert db_user is not None
         assert db_user.api_token_hash == hash_token(t1)
         assert db_user.api_token_hash != t1
+
+
+def test_allergen_normalization_and_reject_unknown_allergens_and_cities(cleanup_users):
+    res = client.post(
+        "/api/eval/token",
+        json={
+            "diet": "veg",
+            "allergens": ["Peanuts", "tree nuts", "nuts", "milk", "wheat"],
+            "city": "bengaluru",
+            "budget": 500,
+        },
+    )
+    assert res.status_code == 201, res.text
+    headers = {"Authorization": f"Bearer {res.json()['token']}"}
+    profile = client.get("/profile", headers=headers).json()
+    cleanup_users.append(profile["id"])
+
+    assert profile["city"] == "Bengaluru"
+    assert profile["allergens"] == ["peanut", "tree_nut", "dairy", "gluten"]
+
+    # Unknown allergen rejected on PUT /profile and POST /api/eval/token
+    bad_allergen = client.put("/profile", headers=headers, json={"allergens": ["unicorn_dust"]})
+    assert bad_allergen.status_code == 422
+    assert "Unknown allergen" in bad_allergen.text
+
+    bad_eval_allergen = client.post(
+        "/api/eval/token",
+        json={"diet": "veg", "allergens": ["mystery"], "city": "Bengaluru"},
+    )
+    assert bad_eval_allergen.status_code == 422
+    assert "Unknown allergen" in bad_eval_allergen.text
+
+    # Unknown city rejected on signup, PUT /profile, and POST /api/eval/token
+    bad_city_signup = client.post(
+        "/auth/signup",
+        json={"email": _unique_email("badcity"), "password": "StrongPassword!123", "city": "Atlantis"},
+    )
+    assert bad_city_signup.status_code == 422
+    assert "Unknown city" in bad_city_signup.text
+
+    bad_city_profile = client.put("/profile", headers=headers, json={"city": "Mars"})
+    assert bad_city_profile.status_code == 422
+    assert "Unknown city" in bad_city_profile.text

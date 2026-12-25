@@ -5,8 +5,26 @@ from sqlalchemy.orm import Session, selectinload
 
 from commerce.errors import CommerceError
 from commerce.eta import estimate_travel_minutes
-from guardrails import is_restaurant_open, validate_dish_for_user
+from guardrails import (
+    is_restaurant_open,
+    normalize_city,
+    normalize_cuisine,
+    normalize_veg_filter,
+    validate_dish_for_user,
+)
 from models import Dish, Restaurant, User
+
+
+def _validate_spice_bound(name: str, value: int | None) -> int | None:
+    if value is None:
+        return None
+    if not (0 <= value <= 5):
+        raise CommerceError(
+            status_code=422,
+            code="INVALID_SPICE_LEVEL",
+            message=f"Invalid {name} '{value}'. Must be an integer between 0 and 5.",
+        )
+    return value
 
 
 def _serialize_restaurant_summary(
@@ -62,6 +80,7 @@ def _dish_matches_filters(
     dish_name_filter: str | None = None,
     max_price: int | None = None,
     spice_level: int | None = None,
+    min_spice_level: int | None = None,
     max_spice_level: int | None = None,
     enforce_user_guardrails: bool = False,
 ) -> bool:
@@ -75,14 +94,14 @@ def _dish_matches_filters(
         return False
     if veg_filter in {"egg", "eggetarian"} and dish.veg_type not in {"veg", "egg"}:
         return False
-    if veg_filter and veg_filter not in {"veg", "jain", "egg", "eggetarian", "nonveg"}:
-        return False
 
     if dish_name_filter and dish_name_filter not in dish.name.lower():
         return False
     if max_price is not None and dish.price > max_price:
         return False
     if spice_level is not None and dish.spice_level != spice_level:
+        return False
+    if min_spice_level is not None and dish.spice_level < min_spice_level:
         return False
     if max_spice_level is not None and dish.spice_level > max_spice_level:
         return False
@@ -100,6 +119,7 @@ def search_catalog(
     dish_name: str | None = None,
     max_price: int | None = None,
     spice_level: int | None = None,
+    min_spice_level: int | None = None,
     max_spice_level: int | None = None,
     min_rating: float | None = None,
     max_eta: int | None = None,
@@ -108,21 +128,40 @@ def search_catalog(
     enforce_user_guardrails: bool = False,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Search restaurants and dishes with cuisine, veg, dish name, spice, price, rating, and ETA filters.
+    """Search restaurants and dishes with strict enum validation and ETA filtering.
 
     Defaults `city` to `user.city` when omitted.
     When `enforce_user_guardrails=True`, excludes dishes violating the user's diet or allergens.
+    Use `min_spice_level=3` for "spicy".
     Note: `min_rating` filters `Restaurant.rating >= min_rating`.
     ETA = `dish.prep_minutes` + estimated travel time from restaurant to user.
     """
-    target_city = city.strip() if city and city.strip() else (user.city if user else None)
+    try:
+        raw_city = city if (city is not None and city.strip()) else (user.city if user else None)
+        target_city = normalize_city(raw_city)
+    except ValueError as exc:
+        raise CommerceError(status_code=422, code="INVALID_CITY", message=str(exc)) from exc
+
+    try:
+        target_cuisine = normalize_cuisine(cuisine)
+    except ValueError as exc:
+        raise CommerceError(status_code=422, code="INVALID_CUISINE", message=str(exc)) from exc
+
+    try:
+        veg_filter = normalize_veg_filter(veg)
+    except ValueError as exc:
+        raise CommerceError(status_code=422, code="INVALID_VEG_FILTER", message=str(exc)) from exc
+
+    _validate_spice_bound("spice_level", spice_level)
+    _validate_spice_bound("min_spice_level", min_spice_level)
+    _validate_spice_bound("max_spice_level", max_spice_level)
 
     stmt = select(Restaurant).options(selectinload(Restaurant.dishes))
 
     if target_city:
         stmt = stmt.where(func.lower(Restaurant.city) == target_city.lower())
-    if cuisine and cuisine.strip():
-        stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
+    if target_cuisine:
+        stmt = stmt.where(func.lower(Restaurant.cuisine) == target_cuisine.lower())
     if min_rating is not None:
         stmt = stmt.where(Restaurant.rating >= min_rating)
     if open_only:
@@ -134,7 +173,6 @@ def search_catalog(
 
     user_lat = user.lat if user else None
     user_lng = user.lng if user else None
-    veg_filter = veg.strip().lower() if veg and veg.strip() else None
     dish_name_filter = dish_name.strip().lower() if dish_name and dish_name.strip() else None
     q_filter = query.strip().lower() if query and query.strip() else None
 
@@ -163,6 +201,7 @@ def search_catalog(
                 dish_name_filter=dish_name_filter,
                 max_price=max_price,
                 spice_level=spice_level,
+                min_spice_level=min_spice_level,
                 max_spice_level=max_spice_level,
                 enforce_user_guardrails=enforce_user_guardrails,
             ):
@@ -196,11 +235,16 @@ def get_menu(
     dish_name: str | None = None,
     max_price: int | None = None,
     spice_level: int | None = None,
+    min_spice_level: int | None = None,
     max_spice_level: int | None = None,
     enforce_user_guardrails: bool = False,
     now: datetime | None = None,
 ) -> dict:
     """Return a restaurant's menu with live open status, ETA, and optional dish filters."""
+    _validate_spice_bound("spice_level", spice_level)
+    _validate_spice_bound("min_spice_level", min_spice_level)
+    _validate_spice_bound("max_spice_level", max_spice_level)
+
     restaurant = db.execute(
         select(Restaurant)
         .options(selectinload(Restaurant.dishes))
@@ -231,6 +275,7 @@ def get_menu(
             dish_name_filter=dish_name_filter,
             max_price=max_price,
             spice_level=spice_level,
+            min_spice_level=min_spice_level,
             max_spice_level=max_spice_level,
             enforce_user_guardrails=enforce_user_guardrails,
         )

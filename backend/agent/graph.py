@@ -21,7 +21,7 @@ from agent.prompts import SYSTEM_PROMPT
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 HIGH_VALUE_THRESHOLD = 2000
 
 _checkpointer = MemorySaver()

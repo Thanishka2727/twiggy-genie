@@ -22,6 +22,8 @@ from guardrails import (  # noqa: E402
     check_diet_violation,
     is_restaurant_open,
     is_within_open_hours,
+    normalize_allergens,
+    normalize_city,
 )
 from main import _get_simulator_interval_seconds, _order_simulator_loop, app  # noqa: E402
 from models import Confirmation, Dish, Order, Restaurant, User  # noqa: E402
@@ -623,3 +625,50 @@ def test_background_order_simulator_advances_one_step_and_never_revives_cancelle
 
     asyncio.run(_run_short_loop())
     assert len(ticks) >= 2
+
+
+def test_allergen_aliases_and_strict_search_enum_errors(cleanup_users):
+    assert normalize_allergens(["peanuts"]) == ["peanut"]
+    assert normalize_allergens(["tree nuts"]) == ["tree_nut"]
+    assert normalize_allergens(["nuts"]) == ["peanut", "tree_nut"]
+    assert normalize_allergens(["milk"]) == ["dairy"]
+    assert normalize_allergens(["wheat"]) == ["gluten"]
+    assert normalize_allergens(["PEANUTS", "tree-nuts", "milk", "wheat"]) == [
+        "peanut",
+        "tree_nut",
+        "dairy",
+        "gluten",
+    ]
+    with pytest.raises(ValueError, match="Unknown allergen"):
+        normalize_allergens(["sesame_unknown"])
+
+    assert normalize_city("bengaluru") == "Bengaluru"
+    with pytest.raises(ValueError, match="Unknown city"):
+        normalize_city("Atlantis")
+
+    _, headers = _create_user(cleanup_users, diet="nonveg", city="Bengaluru")
+
+    # Unknown veg value rejected with helpful error instead of returning 0 results
+    bad_veg = client.get("/restaurants/search", headers=headers, params={"veg": "pure_veg"})
+    assert bad_veg.status_code == 422
+    assert bad_veg.json()["code"] == "INVALID_VEG_FILTER"
+    assert "veg" in bad_veg.json()["message"] and "jain" in bad_veg.json()["message"]
+
+    # Unknown city rejected
+    bad_city = client.get("/restaurants/search", headers=headers, params={"city": "Atlantis"})
+    assert bad_city.status_code == 422
+    assert bad_city.json()["code"] == "INVALID_CITY"
+
+    # Unknown cuisine rejected
+    bad_cuisine = client.get("/restaurants/search", headers=headers, params={"cuisine": "Martian"})
+    assert bad_cuisine.status_code == 422
+    assert bad_cuisine.json()["code"] == "INVALID_CUISINE"
+
+    # min_spice_level=3 returns only spicy dishes (spice_level >= 3)
+    spicy = client.get("/restaurants/search", headers=headers, params={"min_spice_level": 3})
+    assert spicy.status_code == 200
+    results = spicy.json()["results"]
+    assert results
+    for r in results:
+        for d in r["dishes"]:
+            assert d["spice_level"] >= 3

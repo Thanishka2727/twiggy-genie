@@ -415,3 +415,40 @@ def test_mcp_allowed_hosts_and_origins_from_env(monkeypatch):
     assert "twiggy-genie.onrender.com" in settings.allowed_hosts
     assert "https://app.example.com" in settings.allowed_origins
     assert "https://twiggy-genie.onrender.com" in settings.allowed_origins
+
+
+def test_mcp_strict_enums_reject_unknown_values_and_support_min_spice(mcp_client, cleanup_users):
+    _, token = _create_eval_user(mcp_client, cleanup_users, diet="nonveg", city="Bengaluru")
+
+    res = _mcp_post(
+        mcp_client,
+        token,
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+    )
+    assert res.status_code == 200
+    tools = {t["name"]: t for t in res.json()["result"]["tools"]}
+    search_schema = json.dumps(tools["search_restaurants"]["inputSchema"])
+    assert '"pure_veg"' not in search_schema
+    assert '"enum"' in search_schema
+    assert '"Bengaluru"' in search_schema
+    assert '"Biryani"' in search_schema
+    assert '"eggetarian"' in search_schema
+    assert "min_spice_level" in search_schema
+
+    # Unknown veg value like "pure_veg" is rejected with an error (never silent 0 results)
+    bad_veg = _call_tool(mcp_client, token, "search_restaurants", {"veg": "pure_veg"})
+    assert bad_veg.get("isError") is True
+    assert "veg" in json.dumps(bad_veg).lower()
+
+    # Unknown city rejected
+    bad_city = _call_tool(mcp_client, token, "search_restaurants", {"city": "Atlantis"})
+    assert bad_city.get("isError") is True
+
+    # min_spice_level=3 returns only dishes with spice_level >= 3
+    spicy = _call_tool(mcp_client, token, "search_restaurants", {"min_spice_level": 3})
+    assert spicy.get("isError") is not True
+    results = spicy["structuredContent"]["results"]
+    assert results
+    for r in results:
+        for d in r["dishes"]:
+            assert d["spice_level"] >= 3
