@@ -9,11 +9,20 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+def _normalize_database_url(url: str | None) -> str | None:
+    """Ensure SQLAlchemy uses the psycopg (v3) driver for PostgreSQL URLs."""
+    if not url:
+        return None
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+psycopg://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    if url.startswith("postgresql+psycopg2://"):
+        return url.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1)
+    return url
 
-# SQLAlchemy 2.0 expects "postgresql://" instead of "postgres://"
-if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL"))
 
 # Create the engine only when DATABASE_URL is configured.
 # pool_pre_ping=True handles Neon auto-suspending idle connections.
