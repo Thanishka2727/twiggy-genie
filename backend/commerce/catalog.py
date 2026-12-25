@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from commerce.errors import CommerceError
 from commerce.eta import estimate_travel_minutes
-from guardrails import is_restaurant_open
+from guardrails import is_restaurant_open, validate_dish_for_user
 from models import Dish, Restaurant, User
 
 
@@ -54,6 +54,42 @@ def _serialize_dish(dish: Dish, travel_minutes: int | None) -> dict:
     }
 
 
+def _dish_matches_filters(
+    dish: Dish,
+    user: User | None,
+    *,
+    veg_filter: str | None = None,
+    dish_name_filter: str | None = None,
+    max_price: int | None = None,
+    spice_level: int | None = None,
+    max_spice_level: int | None = None,
+    enforce_user_guardrails: bool = False,
+) -> bool:
+    if enforce_user_guardrails and user is not None:
+        if validate_dish_for_user(user, dish):
+            return False
+
+    if veg_filter == "veg" and dish.veg_type != "veg":
+        return False
+    if veg_filter == "jain" and (not dish.jain_friendly or dish.veg_type != "veg"):
+        return False
+    if veg_filter in {"egg", "eggetarian"} and dish.veg_type not in {"veg", "egg"}:
+        return False
+    if veg_filter and veg_filter not in {"veg", "jain", "egg", "eggetarian", "nonveg"}:
+        return False
+
+    if dish_name_filter and dish_name_filter not in dish.name.lower():
+        return False
+    if max_price is not None and dish.price > max_price:
+        return False
+    if spice_level is not None and dish.spice_level != spice_level:
+        return False
+    if max_spice_level is not None and dish.spice_level > max_spice_level:
+        return False
+
+    return True
+
+
 def search_catalog(
     db: Session,
     user: User | None = None,
@@ -61,15 +97,21 @@ def search_catalog(
     city: str | None = None,
     cuisine: str | None = None,
     veg: str | None = None,
+    dish_name: str | None = None,
     max_price: int | None = None,
+    spice_level: int | None = None,
+    max_spice_level: int | None = None,
     min_rating: float | None = None,
     max_eta: int | None = None,
     query: str | None = None,
     open_only: bool = False,
+    enforce_user_guardrails: bool = False,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Search restaurants and dishes with cuisine, veg, price, rating, and ETA filters.
+    """Search restaurants and dishes with cuisine, veg, dish name, spice, price, rating, and ETA filters.
 
+    Defaults `city` to `user.city` when omitted.
+    When `enforce_user_guardrails=True`, excludes dishes violating the user's diet or allergens.
     Note: `min_rating` filters `Restaurant.rating >= min_rating`.
     ETA = `dish.prep_minutes` + estimated travel time from restaurant to user.
     """
@@ -93,6 +135,7 @@ def search_catalog(
     user_lat = user.lat if user else None
     user_lng = user.lng if user else None
     veg_filter = veg.strip().lower() if veg and veg.strip() else None
+    dish_name_filter = dish_name.strip().lower() if dish_name and dish_name.strip() else None
     q_filter = query.strip().lower() if query and query.strip() else None
 
     results: list[dict] = []
@@ -113,18 +156,16 @@ def search_catalog(
 
         matched_dishes: list[dict] = []
         for dish in restaurant.dishes:
-            if veg_filter == "veg" and dish.veg_type != "veg":
-                continue
-            if veg_filter == "jain" and (not dish.jain_friendly or dish.veg_type != "veg"):
-                continue
-            if veg_filter in {"egg", "eggetarian"} and dish.veg_type not in {"veg", "egg"}:
-                continue
-            if veg_filter == "nonveg":
-                pass
-            elif veg_filter and veg_filter not in {"veg", "jain", "egg", "eggetarian"}:
-                continue
-
-            if max_price is not None and dish.price > max_price:
+            if not _dish_matches_filters(
+                dish,
+                user,
+                veg_filter=veg_filter,
+                dish_name_filter=dish_name_filter,
+                max_price=max_price,
+                spice_level=spice_level,
+                max_spice_level=max_spice_level,
+                enforce_user_guardrails=enforce_user_guardrails,
+            ):
                 continue
 
             eta_minutes = dish.prep_minutes + travel_minutes
@@ -152,9 +193,14 @@ def get_menu(
     restaurant_id: str,
     user: User | None = None,
     *,
+    dish_name: str | None = None,
+    max_price: int | None = None,
+    spice_level: int | None = None,
+    max_spice_level: int | None = None,
+    enforce_user_guardrails: bool = False,
     now: datetime | None = None,
 ) -> dict:
-    """Return a restaurant and its full menu with open-status and ETA per dish."""
+    """Return a restaurant's menu with live open status, ETA, and optional dish filters."""
     restaurant = db.execute(
         select(Restaurant)
         .options(selectinload(Restaurant.dishes))
@@ -174,7 +220,22 @@ def get_menu(
         user.lng if user else None,
     )
 
-    dishes = sorted(restaurant.dishes, key=lambda d: d.id)
+    dish_name_filter = dish_name.strip().lower() if dish_name and dish_name.strip() else None
+
+    dishes = [
+        d
+        for d in sorted(restaurant.dishes, key=lambda item: item.id)
+        if _dish_matches_filters(
+            d,
+            user,
+            dish_name_filter=dish_name_filter,
+            max_price=max_price,
+            spice_level=spice_level,
+            max_spice_level=max_spice_level,
+            enforce_user_guardrails=enforce_user_guardrails,
+        )
+    ]
+
     menu = _serialize_restaurant_summary(restaurant, travel_minutes=travel_minutes, now=now)
     menu["dishes"] = [_serialize_dish(d, travel_minutes) for d in dishes]
     return menu

@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import sys
 import uuid
@@ -14,6 +15,7 @@ if str(BACKEND_DIR) not in sys.path:
 from database import SessionLocal  # noqa: E402
 from guardrails import is_restaurant_open  # noqa: E402
 from main import app  # noqa: E402
+from mcp_server import build_transport_security_settings  # noqa: E402
 from models import Dish, Restaurant, User  # noqa: E402
 
 EXPECTED_TOOLS = {
@@ -30,8 +32,16 @@ EXPECTED_TOOLS = {
 
 @pytest.fixture(scope="module")
 def mcp_client():
-    with TestClient(app) as c:
-        yield c
+    prev = os.environ.get("ORDER_SIMULATOR_INTERVAL_SECONDS")
+    os.environ["ORDER_SIMULATOR_INTERVAL_SECONDS"] = "0"
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        if prev is None:
+            os.environ.pop("ORDER_SIMULATOR_INTERVAL_SECONDS", None)
+        else:
+            os.environ["ORDER_SIMULATOR_INTERVAL_SECONDS"] = prev
 
 
 @pytest.fixture
@@ -290,3 +300,118 @@ def test_mcp_rejects_rotated_token(mcp_client, cleanup_users):
     )
     assert res_old.status_code == 401
     assert _call_tool(mcp_client, new_token, "view_cart").get("isError") is not True
+
+
+def test_mcp_search_and_menu_default_city_guardrails_and_filters(mcp_client, cleanup_users):
+    rest, _ = _find_open_restaurant_and_dish(city="Bengaluru")
+    with SessionLocal() as db:
+        dishes = db.execute(
+            select(Dish).where(Dish.restaurant_id == rest.id).order_by(Dish.id.asc())
+        ).scalars().all()
+    safe_sample = next(d for d in dishes if d.veg_type == "veg")
+    blocked_allergen = next((a for d in dishes for a in (d.allergens or [])), "peanut")
+    name_token = safe_sample.name.split()[0]
+
+    _, token = _create_eval_user(
+        mcp_client,
+        cleanup_users,
+        diet="veg",
+        allergens=[blocked_allergen],
+        city="Bengaluru",
+    )
+
+    # search_restaurants defaults to user's city (Bengaluru) and excludes diet/allergen violations
+    search = _call_tool(
+        mcp_client,
+        token,
+        "search_restaurants",
+        {
+            "dish_name": name_token,
+            "max_spice_level": safe_sample.spice_level,
+            "max_price": safe_sample.price,
+        },
+    )
+    assert search.get("isError") is not True
+    results = search["structuredContent"]["results"]
+    assert results
+    for r in results:
+        assert r["city"] == "Bengaluru"
+        for d in r["dishes"]:
+            assert d["veg_type"] == "veg"
+            assert blocked_allergen not in d["allergens"]
+            assert name_token.lower() in d["name"].lower()
+            assert d["spice_level"] <= safe_sample.spice_level
+            assert d["price"] <= safe_sample.price
+
+    # Exact spice_level filter works on search_restaurants
+    exact_search = _call_tool(
+        mcp_client,
+        token,
+        "search_restaurants",
+        {"spice_level": safe_sample.spice_level, "max_price": safe_sample.price},
+    )
+    assert exact_search.get("isError") is not True
+    for r in exact_search["structuredContent"]["results"]:
+        for d in r["dishes"]:
+            assert d["spice_level"] == safe_sample.spice_level
+            assert d["veg_type"] == "veg"
+            assert blocked_allergen not in d["allergens"]
+
+    # get_menu excludes diet/allergen violations and supports dish_name, spice_level, max_price
+    menu = _call_tool(
+        mcp_client,
+        token,
+        "get_menu",
+        {
+            "restaurant_id": rest.id,
+            "dish_name": name_token,
+            "max_spice_level": safe_sample.spice_level,
+            "max_price": safe_sample.price,
+        },
+    )
+    assert menu.get("isError") is not True
+    for d in menu["structuredContent"]["dishes"]:
+        assert d["veg_type"] == "veg"
+        assert blocked_allergen not in d["allergens"]
+        assert name_token.lower() in d["name"].lower()
+        assert d["spice_level"] <= safe_sample.spice_level
+        assert d["price"] <= safe_sample.price
+
+
+def test_mcp_add_to_cart_change_quantity_and_remove(mcp_client, cleanup_users):
+    rest, veg_dish = _find_open_restaurant_and_dish(city="Bengaluru")
+    _, token = _create_eval_user(mcp_client, cleanup_users, diet="nonveg", city="Bengaluru")
+
+    added = _call_tool(mcp_client, token, "add_to_cart", {"dish_id": veg_dish.id, "quantity": 1})
+    assert added["structuredContent"]["items"][0]["quantity"] == 1
+
+    changed = _call_tool(
+        mcp_client,
+        token,
+        "add_to_cart",
+        {"dish_id": veg_dish.id, "quantity": 4, "replace": True},
+    )
+    assert changed["structuredContent"]["items"][0]["quantity"] == 4
+
+    removed = _call_tool(
+        mcp_client,
+        token,
+        "add_to_cart",
+        {"dish_id": veg_dish.id, "quantity": 0},
+    )
+    assert removed["structuredContent"]["item_count"] == 0
+    assert removed["structuredContent"]["restaurant"] is None
+
+
+def test_mcp_allowed_hosts_and_origins_from_env(monkeypatch):
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "api.example.com, localhost:*")
+    monkeypatch.setenv("MCP_ALLOWED_ORIGINS", "https://app.example.com")
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "twiggy-genie.onrender.com")
+
+    settings = build_transport_security_settings()
+    assert settings.enable_dns_rebinding_protection is True
+    assert "api.example.com" in settings.allowed_hosts
+    assert "localhost:*" in settings.allowed_hosts
+    assert "twiggy-genie.onrender.com" in settings.allowed_hosts
+    assert "https://app.example.com" in settings.allowed_origins
+    assert "https://twiggy-genie.onrender.com" in settings.allowed_origins

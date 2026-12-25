@@ -1,4 +1,7 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
+import logging
+import os
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
@@ -24,6 +27,7 @@ from commerce.cart import (
 )
 from commerce.catalog import get_menu, search_catalog
 from commerce.orders import (
+    advance_all_active_orders,
     advance_order_status,
     cancel_order,
     get_order,
@@ -31,7 +35,7 @@ from commerce.orders import (
     place_order,
     preview_order,
 )
-from database import check_db_connection, get_db
+from database import SessionLocal, check_db_connection, get_db
 from mcp_server import mcp_app, mcp_server
 from models import User
 from schemas import (
@@ -48,11 +52,54 @@ from schemas import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
+def _get_simulator_interval_seconds() -> float:
+    raw = os.getenv("ORDER_SIMULATOR_INTERVAL_SECONDS", "30").strip()
+    try:
+        return float(raw)
+    except ValueError:
+        logger.warning(
+            "Invalid ORDER_SIMULATOR_INTERVAL_SECONDS=%r; falling back to 30",
+            raw,
+        )
+        return 30.0
+
+
+def _run_simulator_tick() -> int:
+    if SessionLocal is None:
+        return 0
+    with SessionLocal() as db:
+        return advance_all_active_orders(db)
+
+
+async def _order_simulator_loop(interval_seconds: float) -> None:
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await asyncio.to_thread(_run_simulator_tick)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Order simulator tick failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Run the MCP Streamable HTTP session manager for the lifetime of FastAPI."""
-    async with mcp_server.session_manager.run():
-        yield
+    """Run the MCP session manager and background order simulator for FastAPI's lifetime."""
+    interval_seconds = _get_simulator_interval_seconds()
+    simulator_task: asyncio.Task | None = None
+    if interval_seconds > 0:
+        simulator_task = asyncio.create_task(_order_simulator_loop(interval_seconds))
+    try:
+        async with mcp_server.session_manager.run():
+            yield
+    finally:
+        if simulator_task is not None:
+            simulator_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await simulator_task
 
 
 app = FastAPI(title="Twiggy Genie API", lifespan=lifespan)
@@ -213,7 +260,10 @@ def search_restaurants(
     city: str | None = Query(default=None),
     cuisine: str | None = Query(default=None),
     veg: str | None = Query(default=None),
+    dish_name: str | None = Query(default=None),
     max_price: int | None = Query(default=None, ge=0),
+    spice_level: int | None = Query(default=None, ge=0, le=5),
+    max_spice_level: int | None = Query(default=None, ge=0, le=5),
     min_rating: float | None = Query(default=None, ge=0, le=5),
     max_eta: int | None = Query(default=None, ge=0),
     q: str | None = Query(default=None),
@@ -228,7 +278,10 @@ def search_restaurants(
         city=city,
         cuisine=cuisine,
         veg=veg,
+        dish_name=dish_name,
         max_price=max_price,
+        spice_level=spice_level,
+        max_spice_level=max_spice_level,
         min_rating=min_rating,
         max_eta=max_eta,
         query=q,
@@ -240,11 +293,23 @@ def search_restaurants(
 @app.get("/restaurants/{restaurant_id}/menu")
 def restaurant_menu(
     restaurant_id: str,
+    dish_name: str | None = Query(default=None),
+    max_price: int | None = Query(default=None, ge=0),
+    spice_level: int | None = Query(default=None, ge=0, le=5),
+    max_spice_level: int | None = Query(default=None, ge=0, le=5),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Get a restaurant's menu with live open status and per-dish ETA."""
-    return get_menu(db, restaurant_id, current_user)
+    return get_menu(
+        db,
+        restaurant_id,
+        current_user,
+        dish_name=dish_name,
+        max_price=max_price,
+        spice_level=spice_level,
+        max_spice_level=max_spice_level,
+    )
 
 
 @app.get("/cart")
@@ -261,7 +326,13 @@ def add_cart_item(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return add_to_cart(db, current_user, payload.dish_id, payload.quantity)
+    return add_to_cart(
+        db,
+        current_user,
+        payload.dish_id,
+        payload.quantity,
+        replace=payload.replace,
+    )
 
 
 @app.put("/cart/items/{dish_id}")

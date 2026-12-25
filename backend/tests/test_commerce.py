@@ -15,7 +15,7 @@ if str(BACKEND_DIR) not in sys.path:
 from commerce import CommerceError  # noqa: E402
 from commerce.cart import add_to_cart, clear_cart  # noqa: E402
 from commerce.eta import estimate_eta_minutes, estimate_travel_minutes  # noqa: E402
-from commerce.orders import place_order, preview_order  # noqa: E402
+from commerce.orders import advance_all_active_orders, place_order, preview_order  # noqa: E402
 from database import SessionLocal  # noqa: E402
 from guardrails import (  # noqa: E402
     IST,
@@ -23,7 +23,7 @@ from guardrails import (  # noqa: E402
     is_restaurant_open,
     is_within_open_hours,
 )
-from main import app  # noqa: E402
+from main import _get_simulator_interval_seconds, _order_simulator_loop, app  # noqa: E402
 from models import Confirmation, Dish, Order, Restaurant, User  # noqa: E402
 
 client = TestClient(app)
@@ -505,3 +505,121 @@ def test_order_simulator_flow_and_cancel_rules(cleanup_users):
     extra = client.post(f"/orders/{order_c}/advance", headers=headers)
     assert extra.status_code == 409
     assert extra.json()["code"] == "CANNOT_ADVANCE"
+
+
+def test_add_to_cart_change_quantity_and_remove(cleanup_users):
+    user_id, headers = _create_user(cleanup_users, diet="nonveg", city="Bengaluru")
+    rest = _find_open_restaurants(city="Bengaluru", limit=1)[0]
+    dish = _find_dish(rest.id, max_price=400)
+
+    # Add 2
+    r1 = client.post("/cart/items", headers=headers, json={"dish_id": dish.id, "quantity": 2})
+    assert r1.status_code == 200
+    assert r1.json()["items"][0]["quantity"] == 2
+
+    # Default replace=False increments to 3
+    r2 = client.post("/cart/items", headers=headers, json={"dish_id": dish.id, "quantity": 1})
+    assert r2.status_code == 200
+    assert r2.json()["items"][0]["quantity"] == 3
+
+    # replace=True sets exact quantity to 5
+    r3 = client.post(
+        "/cart/items",
+        headers=headers,
+        json={"dish_id": dish.id, "quantity": 5, "replace": True},
+    )
+    assert r3.status_code == 200
+    assert r3.json()["items"][0]["quantity"] == 5
+
+    # quantity=0 removes the item and clears restaurant lock
+    r4 = client.post("/cart/items", headers=headers, json={"dish_id": dish.id, "quantity": 0})
+    assert r4.status_code == 200
+    assert r4.json()["item_count"] == 0
+    assert r4.json()["restaurant"] is None
+
+    # Removal via quantity=0 still works even if the user later adds an allergen matching the dish
+    with SessionLocal() as db:
+        u = db.get(User, user_id)
+        add_to_cart(db, u, dish.id, 1)
+        if dish.allergens:
+            u.allergens = [dish.allergens[0]]
+            db.commit()
+        cleared = add_to_cart(db, u, dish.id, 0)
+        assert cleared["item_count"] == 0
+
+
+def test_background_order_simulator_advances_one_step_and_never_revives_cancelled(
+    cleanup_users, monkeypatch
+):
+    import asyncio
+    import main as main_module
+
+    # Configurable interval defaults to 30 and reads env var
+    monkeypatch.delenv("ORDER_SIMULATOR_INTERVAL_SECONDS", raising=False)
+    assert _get_simulator_interval_seconds() == 30.0
+    monkeypatch.setenv("ORDER_SIMULATOR_INTERVAL_SECONDS", "12")
+    assert _get_simulator_interval_seconds() == 12.0
+
+    user_id, _ = _create_user(cleanup_users, diet="nonveg", city="Bengaluru")
+    rest = _find_open_restaurants(city="Bengaluru", limit=1)[0]
+    dish = _find_dish(rest.id, max_price=400)
+
+    with SessionLocal() as db:
+        active_order = Order(
+            user_id=user_id,
+            restaurant_id=rest.id,
+            status="PLACED",
+            total=dish.price,
+            payment_method="COD",
+        )
+        cancelled_order = Order(
+            user_id=user_id,
+            restaurant_id=rest.id,
+            status="CANCELLED",
+            total=dish.price,
+            payment_method="COD",
+        )
+        delivered_order = Order(
+            user_id=user_id,
+            restaurant_id=rest.id,
+            status="DELIVERED",
+            total=dish.price,
+            payment_method="COD",
+        )
+        db.add_all([active_order, cancelled_order, delivered_order])
+        db.commit()
+        active_id, cancelled_id, delivered_id = (
+            active_order.id,
+            cancelled_order.id,
+            delivered_order.id,
+        )
+
+    # Verify each tick advances active order by EXACTLY one step and ignores CANCELLED/DELIVERED
+    for expected in ["ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]:
+        with SessionLocal() as db:
+            advance_all_active_orders(db)
+            assert db.get(Order, active_id).status == expected
+            assert db.get(Order, cancelled_id).status == "CANCELLED"
+            assert db.get(Order, delivered_id).status == "DELIVERED"
+
+    # Extra tick leaves everything terminal
+    with SessionLocal() as db:
+        advance_all_active_orders(db)
+        assert db.get(Order, active_id).status == "DELIVERED"
+        assert db.get(Order, cancelled_id).status == "CANCELLED"
+
+    # Verify the async background loop actually ticks automatically and cancels cleanly
+    ticks: list[int] = []
+    monkeypatch.setattr(main_module, "_run_simulator_tick", lambda: (ticks.append(1), 1)[1])
+
+    async def _run_short_loop():
+        task = asyncio.create_task(_order_simulator_loop(0.05))
+        await asyncio.sleep(0.16)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(_run_short_loop())
+    assert len(ticks) >= 2

@@ -334,6 +334,24 @@ def advance_order_status(db: Session, user: User, order_id: int) -> dict:
     return _serialize_order(_load_user_order(db, user, order.id))
 
 
+def advance_all_active_orders(db: Session) -> int:
+    """Advance every active order by exactly one step without reviving CANCELLED orders.
+
+    Runs in reverse status order so an order never skips multiple steps in one tick.
+    """
+    updated = 0
+    for current_status in ("OUT_FOR_DELIVERY", "PREPARING", "ACCEPTED", "PLACED"):
+        next_status = NEXT_STATUS[current_status]
+        result = db.execute(
+            update(Order)
+            .where(Order.status == current_status)
+            .values(status=next_status)
+        )
+        updated += result.rowcount or 0
+    db.commit()
+    return updated
+
+
 def cancel_order(db: Session, user: User, order_id: int) -> dict:
     """Cancel an order only before it reaches PREPARING (PLACED or ACCEPTED)."""
     order = _load_user_order(db, user, order_id)

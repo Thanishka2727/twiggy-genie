@@ -109,19 +109,41 @@ def add_to_cart(
     dish_id: str,
     quantity: int = 1,
     *,
+    replace: bool = False,
     now: datetime | None = None,
 ) -> dict:
-    if quantity <= 0:
+    """Add, change quantity of, or remove a dish in the user's cart.
+
+    - `quantity == 0`: removes the dish from the cart (even if closed or profile changed).
+    - `replace=False` (default): adds `quantity` to the existing item quantity.
+    - `replace=True`: sets the item's quantity to exactly `quantity`.
+    """
+    if quantity < 0:
         raise CommerceError(
             status_code=422,
             code="INVALID_QUANTITY",
-            message="Quantity must be at least 1",
+            message="Quantity cannot be negative (use 0 to remove an item)",
         )
+
+    cleaned_dish_id = dish_id.strip()
+
+    if quantity == 0:
+        cart = load_cart_with_items(db, user)
+        if cart is not None:
+            existing_item = next((i for i in cart.items if i.dish_id == cleaned_dish_id), None)
+            if existing_item is not None:
+                db.delete(existing_item)
+                db.flush()
+                remaining = [i for i in cart.items if i.dish_id != cleaned_dish_id]
+                if not remaining:
+                    cart.restaurant_id = None
+                db.commit()
+        return serialize_cart(db, user, now=now)
 
     dish = db.execute(
         select(Dish)
         .options(selectinload(Dish.restaurant))
-        .where(Dish.id == dish_id.strip())
+        .where(Dish.id == cleaned_dish_id)
     ).scalar_one_or_none()
     if dish is None:
         raise CommerceError(
@@ -167,7 +189,7 @@ def add_to_cart(
     cart.restaurant_id = dish.restaurant_id
     existing_item = next((i for i in cart.items if i.dish_id == dish.id), None)
     if existing_item is not None:
-        existing_item.quantity += quantity
+        existing_item.quantity = quantity if replace else existing_item.quantity + quantity
     else:
         db.add(CartItem(cart_id=cart.id, dish_id=dish.id, quantity=quantity))
 

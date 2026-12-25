@@ -143,7 +143,8 @@ class EvalTokenResponse(BaseModel):
 
 class AddCartItemRequest(BaseModel):
     dish_id: str = Field(min_length=1)
-    quantity: int = Field(default=1, ge=1)
+    quantity: int = Field(default=1, ge=0)
+    replace: bool = False
 
 
 class UpdateCartItemRequest(BaseModel):

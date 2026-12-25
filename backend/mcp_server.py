@@ -1,4 +1,5 @@
 import json
+import os
 from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -208,8 +209,52 @@ def _raise_tool_error(exc: CommerceError) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Environment-driven security configuration (local + Render deployment)
+# ---------------------------------------------------------------------------
+
+DEFAULT_ALLOWED_HOSTS = "127.0.0.1:*,localhost:*,127.0.0.1,localhost,testserver"
+DEFAULT_ALLOWED_ORIGINS = "http://127.0.0.1:*,http://localhost:*"
+
+
+def _parse_csv_env(name: str, default: str) -> list[str]:
+    raw = os.getenv(name)
+    source = raw if raw is not None and raw.strip() else default
+    return [item.strip() for item in source.split(",") if item.strip()]
+
+
+def build_transport_security_settings() -> TransportSecuritySettings:
+    """Build DNS rebinding allow-lists from env vars (including Render hostname)."""
+    allowed_hosts = _parse_csv_env("MCP_ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS)
+    allowed_origins = _parse_csv_env("MCP_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS)
+
+    render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    if render_host:
+        if render_host not in allowed_hosts:
+            allowed_hosts.append(render_host)
+        render_origin = f"https://{render_host}"
+        if render_origin not in allowed_origins:
+            allowed_origins.append(render_origin)
+
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
+
+
+def _get_auth_urls() -> tuple[str, str]:
+    render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    default_issuer = f"https://{render_host}" if render_host else "http://127.0.0.1:8000"
+    issuer_url = os.getenv("MCP_ISSUER_URL", "").strip() or default_issuer
+    resource_url = os.getenv("MCP_RESOURCE_SERVER_URL", "").strip() or f"{issuer_url.rstrip('/')}/mcp"
+    return issuer_url, resource_url
+
+
+# ---------------------------------------------------------------------------
 # Official MCP Python SDK server
 # ---------------------------------------------------------------------------
+
+_issuer_url, _resource_server_url = _get_auth_urls()
 
 mcp_server = MCPServer(
     name="Twiggy Genie",
@@ -221,8 +266,8 @@ mcp_server = MCPServer(
     ),
     token_verifier=TwiggyTokenVerifier(),
     auth=AuthSettings(
-        issuer_url="http://127.0.0.1:8000",
-        resource_server_url="http://127.0.0.1:8000/mcp",
+        issuer_url=_issuer_url,
+        resource_server_url=_resource_server_url,
         validate_token_resource=False,
     ),
 )
@@ -231,8 +276,10 @@ mcp_server = MCPServer(
 @mcp_server.tool(
     name="search_restaurants",
     description=(
-        "Search restaurants and matching dishes with optional filters "
-        "(city, cuisine, veg, max_price, min_rating, max_eta, query, open_only). "
+        "Search restaurants and safe matching dishes in the user's city by default. "
+        "Automatically excludes dishes that violate the user's diet or allergens. "
+        "Supports city, cuisine, veg, dish_name, max_price, spice_level, "
+        "max_spice_level, min_rating, max_eta, query, and open_only. "
         "ETA equals prep minutes plus travel time from the restaurant to the user. "
         "Never returns raw restaurant descriptions."
     ),
@@ -241,7 +288,10 @@ def search_restaurants_tool(
     city: str | None = None,
     cuisine: str | None = None,
     veg: str | None = None,
+    dish_name: str | None = None,
     max_price: int | None = None,
+    spice_level: int | None = None,
+    max_spice_level: int | None = None,
     min_rating: float | None = None,
     max_eta: int | None = None,
     query: str | None = None,
@@ -256,11 +306,15 @@ def search_restaurants_tool(
                 city=city,
                 cuisine=cuisine,
                 veg=veg,
+                dish_name=dish_name,
                 max_price=max_price,
+                spice_level=spice_level,
+                max_spice_level=max_spice_level,
                 min_rating=min_rating,
                 max_eta=max_eta,
                 query=query,
                 open_only=open_only,
+                enforce_user_guardrails=True,
             )
         except CommerceError as exc:
             _raise_tool_error(exc)
@@ -275,14 +329,31 @@ def search_restaurants_tool(
     name="get_menu",
     description=(
         "Get a restaurant's menu with live open status (Asia/Kolkata) and per-dish ETA. "
+        "Automatically excludes dishes that violate the user's diet or allergens. "
+        "Supports optional dish_name, max_price, spice_level, and max_spice_level filters. "
         "Never returns raw restaurant descriptions."
     ),
 )
-def get_menu_tool(restaurant_id: str) -> MenuOutput:
+def get_menu_tool(
+    restaurant_id: str,
+    dish_name: str | None = None,
+    max_price: int | None = None,
+    spice_level: int | None = None,
+    max_spice_level: int | None = None,
+) -> MenuOutput:
     with SessionLocal() as db:
         user = _get_authenticated_user(db)
         try:
-            menu = commerce_get_menu(db, restaurant_id, user)
+            menu = commerce_get_menu(
+                db,
+                restaurant_id,
+                user,
+                dish_name=dish_name,
+                max_price=max_price,
+                spice_level=spice_level,
+                max_spice_level=max_spice_level,
+                enforce_user_guardrails=True,
+            )
         except CommerceError as exc:
             _raise_tool_error(exc)
         # Validate via MenuOutput so `description` is strictly stripped.
@@ -292,15 +363,27 @@ def get_menu_tool(restaurant_id: str) -> MenuOutput:
 @mcp_server.tool(
     name="add_to_cart",
     description=(
-        "Add a dish to the authenticated user's cart. Enforces open-hours, "
-        "single-restaurant cart, allergen, and diet guardrails."
+        "Add a dish to the cart, change its quantity, or remove it. "
+        "Use quantity=0 to remove an item, replace=true to set an exact quantity, "
+        "or replace=false (default) to add to the existing quantity. "
+        "Enforces open-hours, single-restaurant cart, allergen, and diet guardrails on adds/updates."
     ),
 )
-def add_to_cart_tool(dish_id: str, quantity: int = 1) -> CartOutput:
+def add_to_cart_tool(
+    dish_id: str,
+    quantity: int = 1,
+    replace: bool = False,
+) -> CartOutput:
     with SessionLocal() as db:
         user = _get_authenticated_user(db)
         try:
-            cart = commerce_add_to_cart(db, user, dish_id, quantity)
+            cart = commerce_add_to_cart(
+                db,
+                user,
+                dish_id,
+                quantity,
+                replace=replace,
+            )
         except CommerceError as exc:
             _raise_tool_error(exc)
         return CartOutput.model_validate(cart)
@@ -395,23 +478,11 @@ def cancel_order_tool(order_id: int) -> OrderOutput:
 
 
 # Build the Streamable HTTP ASGI sub-app served directly at /mcp.
-# Keep DNS rebinding protection enabled for localhost/127.0.0.1 and Starlette's testserver.
+# Allowed hosts/origins come from env vars (MCP_ALLOWED_HOSTS, MCP_ALLOWED_ORIGINS,
+# and optional RENDER_EXTERNAL_HOSTNAME on Render).
 mcp_app = mcp_server.streamable_http_app(
     streamable_http_path="/mcp",
     json_response=True,
     stateless_http=True,
-    transport_security=TransportSecuritySettings(
-        enable_dns_rebinding_protection=True,
-        allowed_hosts=[
-            "127.0.0.1:*",
-            "localhost:*",
-            "127.0.0.1",
-            "localhost",
-            "testserver",
-        ],
-        allowed_origins=[
-            "http://127.0.0.1:*",
-            "http://localhost:*",
-        ],
-    ),
+    transport_security=build_transport_security_settings(),
 )
