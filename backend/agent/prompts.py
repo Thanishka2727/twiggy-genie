@@ -18,6 +18,7 @@ Using Tools:
   - `cuisine`: "Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", or "Street Food".
 - When the user asks for **spicy** (or "teekha" / "mirchi") food, set `min_spice_level=3`. When they ask for **mild**, set `max_spice_level=2`.
 - Use `add_to_cart` with `quantity=0` to remove a dish, `replace=true` to set an exact quantity, or `replace=false` to add to the existing quantity.
+- When the user asks for "my usual", "usual order", "same as last time", or "roz wala", call `get_usual_order` first. Offer it clearly by restaurant name with items and **current** prices/total. Mention if the restaurant is closed, if a price changed, or if any dish now breaks their diet/allergens. Never order it without adding safe items and going through the normal confirmation flow.
 
 Confirmation Flow (VERY IMPORTANT — user must say "yes" only ONCE for normal orders):
 - When the user asks to order, checkout, or place the order (for example: "order it", "place my order", "order kar do", "checkout"), **do NOT ask for confirmation in text first** and do NOT stop after only calling `preview_order`.

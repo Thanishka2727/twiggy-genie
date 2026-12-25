@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
+import json
 import logging
 import os
 import uuid
@@ -34,6 +35,7 @@ from commerce.orders import (
     advance_order_status,
     cancel_order,
     get_order,
+    get_usual_order,
     list_orders,
     place_order,
     preview_order,
@@ -41,6 +43,7 @@ from commerce.orders import (
 from database import SessionLocal, check_db_connection, get_db
 from mcp_server import mcp_app, mcp_server
 from models import User
+from order_events import order_event_broker
 from schemas import (
     AddCartItemRequest,
     AuthResponse,
@@ -413,6 +416,55 @@ def read_orders(
 ):
     orders = list_orders(db, current_user)
     return {"orders": orders, "count": len(orders)}
+
+
+@app.get("/orders/usual")
+def read_usual_order(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the user's most frequent non-cancelled order, re-checked for safety and price."""
+    return get_usual_order(db, current_user)
+
+
+@app.get("/orders/events")
+async def stream_order_events(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Stream live order status updates for the authenticated user only via SSE."""
+    user_id = current_user.id
+
+    async def event_generator():
+        subscription = order_event_broker.subscribe(user_id)
+        _, queue = subscription
+        try:
+            yield f"event: connected\ndata: {json.dumps({'user_id': user_id})}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield (
+                        f"event: order_status\n"
+                        f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+                    )
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            order_event_broker.unsubscribe(user_id, subscription)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/orders/{order_id}")

@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     "place_order",
     "track_order",
     "cancel_order",
+    "get_usual_order",
 }
 
 
@@ -263,10 +264,10 @@ def test_mcp_end_to_end_order_guardrails_and_user_isolation(mcp_client, cleanup_
     assert _call_tool(mcp_client, token_b, "track_order", {"order_id": order_id}).get("isError") is True
     assert _call_tool(mcp_client, token_b, "cancel_order", {"order_id": order_id}).get("isError") is True
 
-    # User A tracks and cancels order
+    # User A tracks and cancels order (live dev-server simulator may advance PLACED -> ACCEPTED)
     tracked = _call_tool(mcp_client, token_a, "track_order", {"order_id": order_id})
     assert tracked.get("isError") is not True
-    assert tracked["structuredContent"]["status"] == "PLACED"
+    assert tracked["structuredContent"]["status"] in {"PLACED", "ACCEPTED"}
 
     cancelled = _call_tool(mcp_client, token_a, "cancel_order", {"order_id": order_id})
     assert cancelled.get("isError") is not True
@@ -452,3 +453,11 @@ def test_mcp_strict_enums_reject_unknown_values_and_support_min_spice(mcp_client
     for r in results:
         for d in r["dishes"]:
             assert d["spice_level"] >= 3
+
+
+def test_mcp_get_usual_order_no_description(mcp_client, cleanup_users):
+    _, token = _create_eval_user(mcp_client, cleanup_users, diet="nonveg", city="Bengaluru")
+    empty_usual = _call_tool(mcp_client, token, "get_usual_order")
+    assert empty_usual.get("isError") is not True
+    assert empty_usual["structuredContent"]["found"] is False
+    assert '"description"' not in json.dumps(empty_usual)

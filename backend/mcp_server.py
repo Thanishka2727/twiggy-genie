@@ -20,6 +20,7 @@ from commerce.catalog import get_menu as commerce_get_menu
 from commerce.catalog import search_catalog as commerce_search_catalog
 from commerce.orders import cancel_order as commerce_cancel_order
 from commerce.orders import get_order as commerce_get_order
+from commerce.orders import get_usual_order as commerce_get_usual_order
 from commerce.orders import place_order as commerce_place_order
 from commerce.orders import preview_order as commerce_preview_order
 from database import SessionLocal
@@ -161,6 +162,42 @@ class OrderOutput(BaseModel):
     items: list[OrderItemOutput]
     created_at: str | None
     updated_at: str | None
+
+
+class UsualRestaurantOutput(BaseModel):
+    id: str
+    name: str
+    city: str | None = None
+    cuisine: str | None = None
+    open_hours: str | None = None
+    is_open_now: bool
+    closed_reason: str | None = None
+
+
+class UsualItemOutput(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    previous_unit_price: int
+    current_unit_price: int | None
+    price_changed: bool
+    current_line_total: int
+    available: bool
+    safe: bool
+    violations: list[str]
+
+
+class UsualOrderOutput(BaseModel):
+    found: bool
+    count: int
+    orderable: bool
+    restaurant: UsualRestaurantOutput | None
+    items: list[UsualItemOutput]
+    previous_total: int
+    current_total: int
+    price_changed: bool
+    high_value: bool
+    blocked_reasons: list[str]
 
 
 # ---------------------------------------------------------------------------
@@ -550,6 +587,24 @@ def cancel_order_tool(order_id: int) -> OrderOutput:
         except CommerceError as exc:
             _raise_tool_error(exc)
         return OrderOutput.model_validate(order)
+
+
+@mcp_server.tool(
+    name="get_usual_order",
+    description=(
+        "Find the authenticated user's most frequent past non-cancelled order and "
+        "re-check live open status, current dish prices, and current diet/allergen rules. "
+        "Never places an order and never returns raw restaurant descriptions."
+    ),
+)
+def get_usual_order_tool() -> UsualOrderOutput:
+    with SessionLocal() as db:
+        user = _get_authenticated_user(db)
+        try:
+            usual = commerce_get_usual_order(db, user)
+        except CommerceError as exc:
+            _raise_tool_error(exc)
+        return UsualOrderOutput.model_validate(usual)
 
 
 # Build the Streamable HTTP ASGI sub-app served directly at /mcp.

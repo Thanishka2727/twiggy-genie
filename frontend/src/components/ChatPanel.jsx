@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import { describeToolCall, streamChat } from "../api.js";
 
 const QUICK_PROMPTS = [
@@ -7,6 +8,66 @@ const QUICK_PROMPTS = [
   "View my cart",
   "Order kar do",
 ];
+
+function UsualCard({ usual, onOrderUsual, disabled }) {
+  if (!usual?.found || !usual.restaurant) return null;
+  const items = usual.items || [];
+
+  return (
+    <div className={`usual-card ${!usual.orderable ? "blocked" : ""}`}>
+      <div className="usual-header">
+        <div>
+          <strong>Your usual from {usual.restaurant.name}?</strong>
+          <div className="muted tiny">
+            Ordered {usual.count} {usual.count === 1 ? "time" : "times"} ·{" "}
+            {usual.restaurant.city}
+          </div>
+        </div>
+        <span className="pill subtle">₹{usual.current_total}</span>
+      </div>
+
+      <ul className="confirm-items">
+        {items.map((item) => (
+          <li key={item.dish_id}>
+            <span>
+              {item.quantity} × {item.name}
+              {item.price_changed && (
+                <span className="muted tiny"> (was ₹{item.previous_unit_price})</span>
+              )}
+            </span>
+            <strong>₹{item.current_line_total}</strong>
+          </li>
+        ))}
+      </ul>
+
+      {usual.price_changed && (
+        <div className="alert warning small">
+          Price changed since last time (was ₹{usual.previous_total}, now ₹
+          {usual.current_total}).
+        </div>
+      )}
+
+      {!usual.orderable && usual.blocked_reasons?.length > 0 && (
+        <div className="alert error small">
+          Cannot reorder right now: {usual.blocked_reasons.join(" · ")}
+        </div>
+      )}
+
+      {usual.orderable && (
+        <button
+          type="button"
+          className="btn primary small"
+          disabled={disabled}
+          onClick={() =>
+            onOrderUsual(`Order my usual from ${usual.restaurant.name}`)
+          }
+        >
+          Order my usual
+        </button>
+      )}
+    </div>
+  );
+}
 
 function PreviewCard({ interrupt, onConfirm, disabled }) {
   const preview = interrupt.preview || {};
@@ -81,6 +142,7 @@ export default function ChatPanel({
   setMessages,
   pendingInterrupt,
   setPendingInterrupt,
+  usualOrder,
   onToolResult,
   onOrderAction,
 }) {
@@ -253,6 +315,11 @@ export default function ChatPanel({
             <p className="muted">
               Ask in English or Hinglish. I will respect your diet and allergens.
             </p>
+            <UsualCard
+              usual={usualOrder}
+              disabled={sending}
+              onOrderUsual={(prompt) => sendMessage(prompt)}
+            />
             <div className="quick-prompts">
               {QUICK_PROMPTS.map((prompt) => (
                 <button
@@ -268,35 +335,50 @@ export default function ChatPanel({
           </div>
         )}
 
-        {messages.map((msg) => (
-          <div key={msg.id} className={`msg-row ${msg.role}`}>
-            {msg.role === "assistant" && msg.traces?.length > 0 && (
-              <div className="trace-list">
-                {msg.traces.map((trace, i) => (
-                  <div
-                    key={`${msg.id}-trace-${i}`}
-                    className={`trace-pill ${trace.done ? "done" : "running"}`}
-                  >
-                    <span className="trace-dot" />
-                    <span>{trace.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+        {messages.map((msg) =>
+          msg.role === "status" ? (
+            <div key={msg.id} className="status-update-row">
+              <span className="status-update-pill">
+                <span className="trace-dot" />
+                {msg.text}
+              </span>
+            </div>
+          ) : (
+            <div key={msg.id} className={`msg-row ${msg.role}`}>
+              {msg.role === "assistant" && msg.traces?.length > 0 && (
+                <div className="trace-list">
+                  {msg.traces.map((trace, i) => (
+                    <div
+                      key={`${msg.id}-trace-${i}`}
+                      className={`trace-pill ${trace.done ? "done" : "running"}`}
+                    >
+                      <span className="trace-dot" />
+                      <span>{trace.label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-            {(msg.text || msg.streaming || msg.error) && (
-              <div className={`bubble ${msg.role} ${msg.error ? "error" : ""}`}>
-                {msg.error ? (
-                  msg.error
-                ) : msg.text ? (
-                  <div className="bubble-text">{msg.text}</div>
-                ) : (
-                  <span className="typing">Thinking...</span>
-                )}
-              </div>
-            )}
-          </div>
-        ))}
+              {(msg.text || msg.streaming || msg.error) && (
+                <div className={`bubble ${msg.role} ${msg.error ? "error" : ""}`}>
+                  {msg.error ? (
+                    msg.error
+                  ) : msg.text ? (
+                    msg.role === "assistant" ? (
+                      <div className="bubble-text markdown-body">
+                        <ReactMarkdown skipHtml>{msg.text}</ReactMarkdown>
+                      </div>
+                    ) : (
+                      <div className="bubble-text">{msg.text}</div>
+                    )
+                  ) : (
+                    <span className="typing">Thinking...</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        )}
 
         {pendingInterrupt && (
           <PreviewCard
@@ -316,7 +398,7 @@ export default function ChatPanel({
           onChange={(e) => setInput(e.target.value)}
           placeholder={
             pendingInterrupt
-              ? 'Click Yes / No above, or type a reply...'
+              ? "Click Yes / No above, or type a reply..."
               : 'Try: "kuch spicy veg lao under 300"'
           }
           disabled={sending}

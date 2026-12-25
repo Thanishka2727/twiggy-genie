@@ -15,7 +15,13 @@ if str(BACKEND_DIR) not in sys.path:
 from commerce import CommerceError  # noqa: E402
 from commerce.cart import add_to_cart, clear_cart  # noqa: E402
 from commerce.eta import estimate_eta_minutes, estimate_travel_minutes  # noqa: E402
-from commerce.orders import advance_all_active_orders, place_order, preview_order  # noqa: E402
+from commerce.orders import (  # noqa: E402
+    advance_all_active_orders,
+    cancel_order,
+    get_usual_order,
+    place_order,
+    preview_order,
+)
 from database import SessionLocal  # noqa: E402
 from guardrails import (  # noqa: E402
     IST,
@@ -26,7 +32,8 @@ from guardrails import (  # noqa: E402
     normalize_city,
 )
 from main import _get_simulator_interval_seconds, _order_simulator_loop, app  # noqa: E402
-from models import Confirmation, Dish, Order, Restaurant, User  # noqa: E402
+from models import Confirmation, Dish, Order, OrderItem, Restaurant, User  # noqa: E402
+from order_events import order_event_broker  # noqa: E402
 
 client = TestClient(app)
 
@@ -672,3 +679,146 @@ def test_allergen_aliases_and_strict_search_enum_errors(cleanup_users):
     for r in results:
         for d in r["dishes"]:
             assert d["spice_level"] >= 3
+
+
+def test_usual_order_frequency_price_allergen_and_open_rechecks(cleanup_users):
+    user_id, headers = _create_user(cleanup_users, diet="nonveg", city="Bengaluru")
+    r1, r2 = _find_open_restaurants(city="Bengaluru", limit=2)
+    d1 = _find_dish(r1.id, has_allergen=True)
+    d2 = _find_dish(r2.id, max_price=400)
+
+    # No orders yet -> found=False
+    empty = client.get("/orders/usual", headers=headers)
+    assert empty.status_code == 200
+    assert empty.json()["found"] is False
+
+    # Seed 3 CANCELLED orders for d2 (must be ignored!) and 2 DELIVERED orders for d1 (with stale price)
+    stale_price = d1.price + 75
+    with SessionLocal() as db:
+        for _ in range(3):
+            co = Order(
+                user_id=user_id,
+                restaurant_id=r2.id,
+                status="CANCELLED",
+                total=d2.price,
+                payment_method="COD",
+            )
+            db.add(co)
+            db.flush()
+            db.add(
+                OrderItem(
+                    order_id=co.id,
+                    dish_id=d2.id,
+                    dish_name=d2.name,
+                    unit_price=d2.price,
+                    quantity=1,
+                )
+            )
+        for _ in range(2):
+            o = Order(
+                user_id=user_id,
+                restaurant_id=r1.id,
+                status="DELIVERED",
+                total=stale_price * 2,
+                payment_method="COD",
+            )
+            db.add(o)
+            db.flush()
+            db.add(
+                OrderItem(
+                    order_id=o.id,
+                    dish_id=d1.id,
+                    dish_name=d1.name,
+                    unit_price=stale_price,
+                    quantity=2,
+                )
+            )
+        db.commit()
+
+    # GET /orders/usual picks r1/d1 (freq 2, ignores cancelled), flags price change, uses current price
+    res = client.get("/orders/usual", headers=headers)
+    assert res.status_code == 200
+    usual = res.json()
+    assert usual["found"] is True
+    assert usual["count"] == 2
+    assert usual["restaurant"]["id"] == r1.id
+    assert usual["restaurant"]["name"] == r1.name
+    assert "description" not in usual["restaurant"]
+    assert usual["price_changed"] is True
+    assert usual["previous_total"] == stale_price * 2
+    assert usual["current_total"] == d1.price * 2
+    assert usual["orderable"] is True
+
+    # Closed hour re-check marks orderable=False
+    closed_time = (
+        datetime(2026, 12, 25, 12, 0, tzinfo=IST)
+        if r1.open_hours == "18:00-02:00"
+        else datetime(2026, 12, 25, 4, 0, tzinfo=IST)
+    )
+    with SessionLocal() as db:
+        u = db.get(User, user_id)
+        closed_usual = get_usual_order(db, u, now=closed_time)
+    assert closed_usual["orderable"] is False
+    assert closed_usual["blocked_reasons"]
+
+    # Adding a conflicting allergen re-check marks orderable=False
+    blocked_allergen = d1.allergens[0]
+    assert client.put("/profile", headers=headers, json={"allergens": [blocked_allergen]}).status_code == 200
+    allergic_usual = client.get("/orders/usual", headers=headers).json()
+    assert allergic_usual["orderable"] is False
+    assert any(blocked_allergen in reason.lower() for reason in allergic_usual["blocked_reasons"])
+
+
+def test_order_events_broker_user_isolation_and_auth(cleanup_users):
+    import asyncio
+
+    # /orders/events requires Bearer token
+    assert client.get("/orders/events").status_code == 401
+
+    user_a, _ = _create_user(cleanup_users, diet="nonveg", city="Bengaluru")
+    user_b, _ = _create_user(cleanup_users, diet="nonveg", city="Bengaluru")
+    rest = _find_open_restaurants(city="Bengaluru", limit=1)[0]
+    dish = _find_dish(rest.id, max_price=400)
+
+    with SessionLocal() as db:
+        order_a = Order(
+            user_id=user_a,
+            restaurant_id=rest.id,
+            status="PLACED",
+            total=dish.price,
+            payment_method="COD",
+        )
+        db.add(order_a)
+        db.commit()
+        order_a_id = order_a.id
+
+    async def _exercise():
+        sub_a = order_event_broker.subscribe(user_a)
+        sub_b = order_event_broker.subscribe(user_b)
+        _, q_a = sub_a
+        _, q_b = sub_b
+        try:
+            # 1. Simulator tick pushes ACCEPTED strictly to user_a (NOT user_b)
+            with SessionLocal() as db:
+                advance_all_active_orders(db)
+            await asyncio.sleep(0)
+            ev_sim = await asyncio.wait_for(q_a.get(), timeout=1.0)
+            assert ev_sim["order_id"] == order_a_id
+            assert ev_sim["status"] == "ACCEPTED"
+            assert ev_sim["previous_status"] == "PLACED"
+            assert q_b.empty()
+
+            # 2. Cancel pushes CANCELLED strictly to user_a (NOT user_b)
+            with SessionLocal() as db:
+                u_a = db.get(User, user_a)
+                cancel_order(db, u_a, order_a_id)
+            await asyncio.sleep(0)
+            ev_cancel = await asyncio.wait_for(q_a.get(), timeout=1.0)
+            assert ev_cancel["order_id"] == order_a_id
+            assert ev_cancel["status"] == "CANCELLED"
+            assert q_b.empty()
+        finally:
+            order_event_broker.unsubscribe(user_a, sub_a)
+            order_event_broker.unsubscribe(user_b, sub_b)
+
+    asyncio.run(_exercise())

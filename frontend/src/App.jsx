@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { getCart, getOrders, getProfile } from "./api.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getCart,
+  getOrders,
+  getProfile,
+  getUsualOrder,
+  subscribeOrderEvents,
+} from "./api.js";
 import AuthForm from "./components/AuthForm.jsx";
 import CartPanel from "./components/CartPanel.jsx";
 import ChatPanel from "./components/ChatPanel.jsx";
@@ -16,6 +22,7 @@ export default function App() {
 
   const [cart, setCart] = useState({ items: [], item_count: 0, total: 0 });
   const [orders, setOrders] = useState([]);
+  const [usualOrder, setUsualOrder] = useState(null);
 
   const [threadId, setThreadId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -23,6 +30,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState("chat");
   const [sideTab, setSideTab] = useState("cart");
+  const seenEventKeysRef = useRef(new Set());
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
@@ -30,9 +38,11 @@ export default function App() {
     setUser(null);
     setCart({ items: [], item_count: 0, total: 0 });
     setOrders([]);
+    setUsualOrder(null);
     setThreadId(null);
     setMessages([]);
     setPendingInterrupt(null);
+    seenEventKeysRef.current.clear();
     setActiveTab("chat");
   }, []);
 
@@ -56,6 +66,16 @@ export default function App() {
     }
   }, [token, handleLogout]);
 
+  const refreshUsualOrder = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await getUsualOrder(token);
+      setUsualOrder(data);
+    } catch (err) {
+      if (err.status === 401) handleLogout();
+    }
+  }, [token, handleLogout]);
+
   useEffect(() => {
     if (!token) {
       setLoadingSession(false);
@@ -65,12 +85,13 @@ export default function App() {
     let cancelled = false;
     setLoadingSession(true);
 
-    Promise.all([getProfile(token), getCart(token), getOrders(token)])
-      .then(([profileData, cartData, ordersData]) => {
+    Promise.all([getProfile(token), getCart(token), getOrders(token), getUsualOrder(token)])
+      .then(([profileData, cartData, ordersData, usualData]) => {
         if (cancelled) return;
         setUser(profileData);
         setCart(cartData);
         setOrders(ordersData.orders || []);
+        setUsualOrder(usualData);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -87,7 +108,59 @@ export default function App() {
     };
   }, [token, handleLogout]);
 
-  // Auto-refresh orders every 10 seconds while logged in.
+  // Live order status tracking via GET /orders/events (SSE with Bearer token via fetch).
+  useEffect(() => {
+    if (!token || !user) return;
+    let active = true;
+    let controller = null;
+    let retryTimer = null;
+
+    const connect = async () => {
+      if (!active) return;
+      controller = new AbortController();
+      try {
+        await subscribeOrderEvents({
+          token,
+          signal: controller.signal,
+          onEvent: (eventName, data) => {
+            if (eventName !== "order_status" || !data?.order_id) return;
+            const key = `${data.order_id}:${data.status}`;
+            if (!seenEventKeysRef.current.has(key)) {
+              seenEventKeysRef.current.add(key);
+              const text =
+                data.message || `Order #${data.order_id} is now ${data.status}.`;
+              setMessages((prev) => [
+                ...prev,
+                { id: `status-${data.order_id}-${data.status}`, role: "status", text },
+              ]);
+            }
+            refreshOrders();
+            if (data.status === "CANCELLED") {
+              refreshUsualOrder();
+            }
+          },
+        });
+      } catch (err) {
+        if (err?.status === 401) {
+          handleLogout();
+          return;
+        }
+      }
+      if (active) {
+        retryTimer = setTimeout(connect, 3000);
+      }
+    };
+
+    connect();
+
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (controller) controller.abort();
+    };
+  }, [token, user, refreshOrders, refreshUsualOrder, handleLogout]);
+
+  // Fallback poll every 10 seconds while logged in.
   useEffect(() => {
     if (!token || !user) return;
     const timer = setInterval(() => {
@@ -103,6 +176,7 @@ export default function App() {
     setThreadId(null);
     setMessages([]);
     setPendingInterrupt(null);
+    seenEventKeysRef.current.clear();
     setActiveTab("chat");
   };
 
@@ -111,6 +185,7 @@ export default function App() {
     setMessages([]);
     setPendingInterrupt(null);
     setActiveTab("chat");
+    refreshUsualOrder();
   };
 
   if (loadingSession) {
@@ -188,8 +263,12 @@ export default function App() {
             setMessages={setMessages}
             pendingInterrupt={pendingInterrupt}
             setPendingInterrupt={setPendingInterrupt}
+            usualOrder={usualOrder}
             onToolResult={refreshCart}
-            onOrderAction={refreshOrders}
+            onOrderAction={() => {
+              refreshOrders();
+              refreshUsualOrder();
+            }}
           />
         </div>
 
@@ -243,6 +322,7 @@ export default function App() {
               onUserUpdated={(updated) => {
                 setUser(updated);
                 refreshCart();
+                refreshUsualOrder();
               }}
             />
           </div>
