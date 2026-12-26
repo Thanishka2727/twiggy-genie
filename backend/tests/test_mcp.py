@@ -413,6 +413,7 @@ def test_mcp_allowed_hosts_and_origins_from_env(monkeypatch):
     assert settings.enable_dns_rebinding_protection is True
     assert "api.example.com" in settings.allowed_hosts
     assert "localhost:*" in settings.allowed_hosts
+    assert "127.0.0.1:*" in settings.allowed_hosts
     assert "twiggy-genie.onrender.com" in settings.allowed_hosts
     assert "https://app.example.com" in settings.allowed_origins
     assert "https://twiggy-genie.onrender.com" in settings.allowed_origins

@@ -114,7 +114,7 @@ app = FastAPI(title="Twiggy Genie API", lifespan=lifespan)
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 _raw_cors_origins = os.getenv("CORS_ALLOWED_ORIGINS", "").strip() or DEFAULT_CORS_ORIGINS
 CORS_ALLOWED_ORIGINS = [
-    origin.strip() for origin in _raw_cors_origins.split(",") if origin.strip()
+    origin.strip().rstrip("/") for origin in _raw_cors_origins.split(",") if origin.strip()
 ]
 
 app.add_middleware(

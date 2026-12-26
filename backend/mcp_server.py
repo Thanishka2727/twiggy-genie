@@ -260,9 +260,20 @@ def _parse_csv_env(name: str, default: str) -> list[str]:
 
 
 def build_transport_security_settings() -> TransportSecuritySettings:
-    """Build DNS rebinding allow-lists from env vars (including Render hostname)."""
+    """Build DNS rebinding allow-lists from env vars (including Render hostname).
+
+    Always keeps loopback hosts so the agent's internal http://127.0.0.1:$PORT/mcp
+    calls continue working even when MCP_ALLOWED_HOSTS is set to a production domain.
+    """
     allowed_hosts = _parse_csv_env("MCP_ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS)
-    allowed_origins = _parse_csv_env("MCP_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS)
+    allowed_origins = [
+        origin.rstrip("/")
+        for origin in _parse_csv_env("MCP_ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS)
+    ]
+
+    for loopback in ("127.0.0.1:*", "localhost:*", "127.0.0.1", "localhost"):
+        if loopback not in allowed_hosts:
+            allowed_hosts.append(loopback)
 
     render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
     if render_host:

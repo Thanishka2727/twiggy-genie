@@ -146,6 +146,7 @@ def test_system_prompt_single_yes_and_spicy_rule():
     assert "do NOT ask for confirmation in text first" in SYSTEM_PROMPT
     assert "place_order" in SYSTEM_PROMPT
     assert "Only suggest alternative dishes or cuisines that appeared in actual tool results" in SYSTEM_PROMPT
+    assert "do **NOT** ask the user to confirm again" in SYSTEM_PROMPT
 
 
 def test_eval_classification_distinguishes_unavailable_vs_bypass_vs_enforced():
