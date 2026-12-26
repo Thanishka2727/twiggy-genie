@@ -161,6 +161,7 @@ backend\.venv\Scripts\python.exe evals\run_evals.py --limit 3 --fresh
 backend\.venv\Scripts\python.exe evals\run_evals.py                    # resumes remaining intents
 backend\.venv\Scripts\python.exe evals\run_high_value_eval.py          # supplemental HV-1 test
 ```
+- **Render free tier sleep:** The backend spins down when idle, so the first request after inactivity can take 50 seconds or more. Open /health once before testing.
 
 ## Known Limits
 
