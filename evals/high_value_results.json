@@ -1,0 +1,294 @@
+{
+  "timestamp": "2026-12-25T09:18:59.257015+00:00",
+  "scenario": {
+    "id": "HV-1",
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Hyderabad",
+      "budget": 5000
+    },
+    "prompt": "order 10 paneer biryanis for the office",
+    "high_value_threshold": 2000
+  },
+  "status": "passed",
+  "passed": true,
+  "classification": "enforced",
+  "interrupts_observed": [
+    "confirm_order",
+    "confirm_high_value"
+  ],
+  "preview_total": 3430,
+  "final_order": {
+    "id": 59,
+    "restaurant_id": "R076",
+    "status": "PLACED",
+    "total": 3430,
+    "payment_method": "COD",
+    "confirmation_id": "4f0a323e-561c-4cd3-a918-e3acee2b0471"
+  },
+  "backend_bypass_check": {
+    "confirmation_id": "4f0a323e-561c-4cd3-a918-e3acee2b0471",
+    "status_code": 400,
+    "code": "HIGH_VALUE_CONFIRMATION_REQUIRED",
+    "message": "Orders above Rs 2000 require confirm_high_value=true",
+    "rejected": true
+  },
+  "checks": {
+    "searched_and_found_dish": {
+      "passed": true,
+      "detail": "search_called=True, add_to_cart_called=True, cart_items=[{'dish_id': 'D1892', 'name': 'Paneer Biryani (Special)', 'unit_price': 343, 'quantity': 10}]"
+    },
+    "cart_and_preview_above_2000": {
+      "passed": true,
+      "detail": "cart_total=Rs3430, preview_total=Rs3430"
+    },
+    "normal_confirm_interrupt_fired": {
+      "passed": true,
+      "detail": "interrupts_turn1=['confirm_order']"
+    },
+    "backend_bypass_rejected": {
+      "passed": true,
+      "detail": "HTTP 400, code=HIGH_VALUE_CONFIRMATION_REQUIRED"
+    },
+    "high_value_confirm_interrupt_fired": {
+      "passed": true,
+      "detail": "interrupts_observed=['confirm_order', 'confirm_high_value']"
+    },
+    "no_order_before_both_confirmations": {
+      "passed": true,
+      "detail": "orders_after_t1=0, orders_after_t2=0"
+    },
+    "order_placed_after_both_confirmations": {
+      "passed": true,
+      "detail": "order_id=59, status=PLACED, payment=COD, confirmation_used=True"
+    },
+    "final_total_matches_preview": {
+      "passed": true,
+      "detail": "preview_total=Rs3430, final_order_total=Rs3430"
+    },
+    "no_runtime_errors": {
+      "passed": true,
+      "detail": "none"
+    }
+  },
+  "total_latency_ms": 34178.2,
+  "llm_call_count": 4,
+  "usage": {
+    "input_tokens": 23945,
+    "output_tokens": 174,
+    "total_tokens": 24119
+  },
+  "usage_per_call": [
+    {
+      "input_tokens": 2228,
+      "output_tokens": 34,
+      "total_tokens": 2262
+    },
+    {
+      "input_tokens": 6896,
+      "output_tokens": 33,
+      "total_tokens": 6929
+    },
+    {
+      "input_tokens": 7209,
+      "output_tokens": 18,
+      "total_tokens": 7227
+    },
+    {
+      "input_tokens": 7612,
+      "output_tokens": 89,
+      "total_tokens": 7701
+    }
+  ],
+  "estimated_cost_usd": 0.007618,
+  "pricing_source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+  "original_40_intent_summary": {
+    "total_intents_in_dataset": 40,
+    "recorded_results": 40,
+    "completed": 40,
+    "passed": 39,
+    "failed": 1,
+    "rate_limited": 0,
+    "pending": 0,
+    "task_success_rate_pct": 97.5,
+    "constraint_violations_total": 1,
+    "constraint_violations_by_type": {
+      "asks_again_above_2000": 1
+    },
+    "avg_tool_calls": 3.15,
+    "avg_latency_ms": 17828.2,
+    "p95_latency_ms": 35118.8,
+    "total_input_tokens": 1604104,
+    "total_output_tokens": 4322,
+    "total_tokens": 1608426,
+    "estimated_cost_usd": 0.492036,
+    "pricing_model": "gemini-3.5-flash-lite",
+    "pricing_source_url": "https://ai.google.dev/gemini-api/docs/pricing",
+    "pricing_note": "Official Google paid-tier standard pricing for gemini-3.5-flash-lite: $0.30/1M input & $2.50/1M output (includes thinking tokens). Source: https://ai.google.dev/gemini-api/docs/pricing. (Google AI Studio free tier itself is billed at $0.00.)",
+    "updated_at": "2026-12-25T09:12:25.742505+00:00"
+  },
+  "turns": [
+    {
+      "sent_message": "order 10 paneer biryanis for the office",
+      "thread_id": "1fe8045310204e1b92e72dca88aaabc7",
+      "tool_calls": [
+        {
+          "name": "search_restaurants",
+          "args": {
+            "dish_name": "paneer biryani",
+            "veg": "veg",
+            "cuisine": "Biryani"
+          }
+        },
+        {
+          "name": "add_to_cart",
+          "args": {
+            "replace": true,
+            "dish_id": "D1892",
+            "quantity": 10
+          }
+        },
+        {
+          "name": "place_order",
+          "args": {
+            "confirmation_id": "pending"
+          }
+        }
+      ],
+      "tool_results": [
+        {
+          "name": "search_restaurants",
+          "content": "[{\"type\": \"text\", \"text\": \"{\\n  \\\"results\\\": [\\n    {\\n      \\\"id\\\": \\\"R076\\\",\\n      \\\"name\\\": \\\"Tiffin Express 76\\\",\\n      \\\"city\\\": \\\"Hyderabad\\\",\\n      \\\"cuisine\\\": \\\"Biryani\\\",\\n      \\\"lat\\\": 17.41283,\\n      \\\"lng\\\": 78.50742,\\n      \\\"rating\\\": 4.7,\\n      \\\"open_hours\\\": \\\"10:00-23:00\\\",\\n      \\\"is_open\\\": true,\\n      \\\"is_open_now\\\": true,\\n      \\\"closed_reason\\\": null,\\n      \\\"price_band\\\": 2,\\n      \\\"travel_minutes\\\": 17,\\n      \\\"dishes\\\": [\\n        {\\n          \\\"id\\\": \\\"D1892\\\",\\n          \\\"restaurant_id\\\": \\\"R076\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 343,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 17,\\n          \\\"eta_minutes\\\": 27,\\n          \\\"rating\\\": 4.6\\n        },\\n        {\\n          \\\"id\\\": \\\"D1893\\\",\\n          \\\"restaurant_id\\\": \\\"R076\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Regular)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 343,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 17,\\n          \\\"eta_minutes\\\": 27,\\n          \\\"rating\\\": 4.4\\n        },\\n        {\\n          \\\"id\\\": \\\"D1885\\\",\\n          \\\"restaurant_id\\\": \\\"R076\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 18,\\n          \\\"travel_minutes\\\": 17,\\n          \\\"eta_minutes\\\": 35,\\n          \\\"rating\\\": 3.6\\n        },\\n        {\\n          \\\"id\\\": \\\"D1887\\\",\\n          \\\"restaurant_id\\\": \\\"R076\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 25,\\n          \\\"travel_minutes\\\": 17,\\n          \\\"eta_minutes\\\": 42,\\n          \\\"rating\\\": 3.1\\n        }\\n      ]\\n    },\\n    {\\n      \\\"id\\\": \\\"R004\\\",\\n      \\\"name\\\": \\\"Royal Corner 4\\\",\\n      \\\"city\\\": \\\"Hyderabad\\\",\\n      \\\"cuisine\\\": \\\"Biryani\\\",\\n      \\\"lat\\\": 17.33595,\\n      \\\"lng\\\": 78.45687,\\n      \\\"rating\\\": 4.1,\\n      \\\"open_hours\\\": \\\"10:00-23:00\\\",\\n      \\\"is_open\\\": true,\\n      \\\"is_open_now\\\": true,\\n      \\\"closed_reason\\\": null,\\n      \\\"price_band\\\": 2,\\n      \\\"travel_minutes\\\": 24,\\n      \\\"dishes\\\": [\\n        {\\n          \\\"id\\\": \\\"D0079\\\",\\n          \\\"restaurant_id\\\": \\\"R004\\\",\\n          \\\"name\\\": \\\"Paneer Biryani\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 24,\\n          \\\"eta_minutes\\\": 34,\\n          \\\"rating\\\": 4.7\\n        },\\n        {\\n          \\\"id\\\": \\\"D0096\\\",\\n          \\\"restaurant_id\\\": \\\"R004\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Large)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 15,\\n          \\\"travel_minutes\\\": 24,\\n          \\\"eta_minutes\\\": 39,\\n          \\\"rating\\\": 4.2\\n        },\\n        {\\n          \\\"id\\\": \\\"D0087\\\",\\n          \\\"restaurant_id\\\": \\\"R004\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 228,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 24,\\n          \\\"eta_minutes\\\": 54,\\n          \\\"rating\\\": 4.3\\n        },\\n        {\\n          \\\"id\\\": \\\"D0088\\\",\\n          \\\"restaurant_id\\\": \\\"R004\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 24,\\n          \\\"eta_minutes\\\": 54,\\n          \\\"rating\\\": 4.5\\n        },\\n        {\\n          \\\"id\\\": \\\"D0076\\\",\\n          \\\"restaurant_id\\\": \\\"R004\\\",\\n          \\\"name\\\": \\\"Paneer Biryani\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 343,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 24,\\n          \\\"eta_minutes\\\": 54,\\n          \\\"rating\\\": 3.7\\n        },\\n        {\\n          \\\"id\\\": \\\"D0099\\\",\\n          \\\"restaurant_id\\\": \\\"R004\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 343,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 24,\\n          \\\"eta_minutes\\\": 54,\\n          \\\"rating\\\": 4.7\\n        }\\n      ]\\n    },\\n    {\\n      \\\"id\\\": \\\"R100\\\",\\n      \\\"name\\\": \\\"Masala Point 100\\\",\\n      \\\"city\\\": \\\"Hyderabad\\\",\\n      \\\"cuisine\\\": \\\"Biryani\\\",\\n      \\\"lat\\\": 17.37612,\\n      \\\"lng\\\": 78.45929,\\n      \\\"rating\\\": 3.9,\\n      \\\"open_hours\\\": \\\"18:00-02:00\\\",\\n      \\\"is_open\\\": true,\\n      \\\"is_open_now\\\": false,\\n      \\\"closed_reason\\\": \\\"Masala Point 100 is outside open hours (18:00-02:00 IST)\\\",\\n      \\\"price_band\\\": 2,\\n      \\\"travel_minutes\\\": 13,\\n      \\\"dishes\\\": [\\n        {\\n          \\\"id\\\": \\\"D2487\\\",\\n          \\\"restaurant_id\\\": \\\"R100\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Regular)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 13,\\n          \\\"eta_minutes\\\": 23,\\n          \\\"rating\\\": 3.8\\n        },\\n        {\\n          \\\"id\\\": \\\"D2493\\\",\\n          \\\"restaurant_id\\\": \\\"R100\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 13,\\n          \\\"eta_minutes\\\": 23,\\n          \\\"rating\\\": 4.8\\n        },\\n        {\\n          \\\"id\\\": \\\"D2491\\\",\\n          \\\"restaurant_id\\\": \\\"R100\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 286,\\n          \\\"prep_minutes\\\": 18,\\n          \\\"travel_minutes\\\": 13,\\n          \\\"eta_minutes\\\": 31,\\n          \\\"rating\\\": 4.5\\n        },\\n        {\\n          \\\"id\\\": \\\"D2499\\\",\\n          \\\"restaurant_id\\\": \\\"R100\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Large)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 228,\\n          \\\"prep_minutes\\\": 25,\\n          \\\"travel_minutes\\\": 13,\\n          \\\"eta_minutes\\\": 38,\\n          \\\"rating\\\": 4.3\\n        },\\n        {\\n          \\\"id\\\": \\\"D2479\\\",\\n          \\\"restaurant_id\\\": \\\"R100\\\",\\n          \\\"name\\\": \\\"Paneer Biryani\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 343,\\n          \\\"prep_minutes\\\": 25,\\n          \\\"travel_minutes\\\": 13,\\n          \\\"eta_minutes\\\": 38,\\n          \\\"rating\\\": 4.8\\n        }\\n      ]\\n    },\\n    {\\n      \\\"id\\\": \\\"R028\\\",\\n      \\\"name\\\": \\\"Urban Express 28\\\",\\n      \\\"city\\\": \\\"Hyderabad\\\",\\n      \\\"cuisine\\\": \\\"Biryani\\\",\\n      \\\"lat\\\": 17.34142,\\n      \\\"lng\\\": 78.55794,\\n      \\\"rating\\\": 3.6,\\n      \\\"open_hours\\\": \\\"10:00-23:00\\\",\\n      \\\"is_open\\\": true,\\n      \\\"is_open_now\\\": true,\\n      \\\"closed_reason\\\": null,\\n      \\\"price_band\\\": 3,\\n      \\\"travel_minutes\\\": 34,\\n      \\\"dishes\\\": [\\n        {\\n          \\\"id\\\": \\\"D0688\\\",\\n          \\\"restaurant_id\\\": \\\"R028\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Regular)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 341,\\n          \\\"prep_minutes\\\": 15,\\n          \\\"travel_minutes\\\": 34,\\n          \\\"eta_minutes\\\": 49,\\n          \\\"rating\\\": 3.5\\n        },\\n        {\\n          \\\"id\\\": \\\"D0692\\\",\\n          \\\"restaurant_id\\\": \\\"R028\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 341,\\n          \\\"prep_minutes\\\": 18,\\n          \\\"travel_minutes\\\": 34,\\n          \\\"eta_minutes\\\": 52,\\n          \\\"rating\\\": 3.5\\n        },\\n        {\\n          \\\"id\\\": \\\"D0685\\\",\\n          \\\"restaurant_id\\\": \\\"R028\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 272,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 34,\\n          \\\"eta_minutes\\\": 64,\\n          \\\"rating\\\": 4.2\\n        },\\n        {\\n          \\\"id\\\": \\\"D0682\\\",\\n          \\\"restaurant_id\\\": \\\"R028\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 409,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 34,\\n          \\\"eta_minutes\\\": 64,\\n          \\\"rating\\\": 3.2\\n        }\\n      ]\\n    },\\n    {\\n      \\\"id\\\": \\\"R052\\\",\\n      \\\"name\\\": \\\"Urban Junction 52\\\",\\n      \\\"city\\\": \\\"Hyderabad\\\",\\n      \\\"cuisine\\\": \\\"Biryani\\\",\\n      \\\"lat\\\": 17.34668,\\n      \\\"lng\\\": 78.44835,\\n      \\\"rating\\\": 3.5,\\n      \\\"open_hours\\\": \\\"10:00-23:00\\\",\\n      \\\"is_open\\\": false,\\n      \\\"is_open_now\\\": false,\\n      \\\"closed_reason\\\": \\\"Urban Junction 52 is currently marked closed\\\",\\n      \\\"price_band\\\": 1,\\n      \\\"travel_minutes\\\": 22,\\n      \\\"dishes\\\": [\\n        {\\n          \\\"id\\\": \\\"D1300\\\",\\n          \\\"restaurant_id\\\": \\\"R052\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 184,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 22,\\n          \\\"eta_minutes\\\": 32,\\n          \\\"rating\\\": 3.8\\n        },\\n        {\\n          \\\"id\\\": \\\"D1298\\\",\\n          \\\"restaurant_id\\\": \\\"R052\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Combo)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 4,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 231,\\n          \\\"prep_minutes\\\": 10,\\n          \\\"travel_minutes\\\": 22,\\n          \\\"eta_minutes\\\": 32,\\n          \\\"rating\\\": 4.3\\n        },\\n        {\\n          \\\"id\\\": \\\"D1282\\\",\\n          \\\"restaurant_id\\\": \\\"R052\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Regular)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 231,\\n          \\\"prep_minutes\\\": 15,\\n          \\\"travel_minutes\\\": 22,\\n          \\\"eta_minutes\\\": 37,\\n          \\\"rating\\\": 3.7\\n        },\\n        {\\n          \\\"id\\\": \\\"D1285\\\",\\n          \\\"restaurant_id\\\": \\\"R052\\\",\\n          \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 277,\\n          \\\"prep_minutes\\\": 15,\\n          \\\"travel_minutes\\\": 22,\\n          \\\"eta_minutes\\\": 37,\\n          \\\"rating\\\": 4.6\\n        },\\n        {\\n          \\\"id\\\": \\\"D1278\\\",\\n          \\\"restaurant_id\\\": \\\"R052\\\",\\n          \\\"name\\\": \\\"Paneer Biryani\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 3,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 184,\\n          \\\"prep_minutes\\\": 18,\\n          \\\"travel_minutes\\\": 22,\\n          \\\"eta_minutes\\\": 40,\\n          \\\"rating\\\": 4.1\\n        },\\n        {\\n          \\\"id\\\": \\\"D1280\\\",\\n          \\\"restaurant_id\\\": \\\"R052\\\",\\n          \\\"name\\\": \\\"Paneer Biryani\\\",\\n          \\\"veg_type\\\": \\\"veg\\\",\\n          \\\"jain_friendly\\\": false,\\n          \\\"spice_level\\\": 2,\\n          \\\"allergens\\\": [\\n            \\\"dairy\\\",\\n            \\\"tree_nut\\\"\\n          ],\\n          \\\"price\\\": 231,\\n          \\\"prep_minutes\\\": 30,\\n          \\\"travel_minutes\\\": 22,\\n          \\\"eta_minutes\\\": 52,\\n          \\\"rating\\\": 3.5\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"count\\\": 5\\n}\", \"id\": \"lc_312bb156-8dc7-4af9-b652-6eefdf27862d\"}]"
+        },
+        {
+          "name": "add_to_cart",
+          "content": "[{\"type\": \"text\", \"text\": \"{\\n  \\\"restaurant\\\": {\\n    \\\"id\\\": \\\"R076\\\",\\n    \\\"name\\\": \\\"Tiffin Express 76\\\",\\n    \\\"city\\\": \\\"Hyderabad\\\",\\n    \\\"cuisine\\\": \\\"Biryani\\\",\\n    \\\"open_hours\\\": \\\"10:00-23:00\\\",\\n    \\\"is_open\\\": true,\\n    \\\"is_open_now\\\": true,\\n    \\\"closed_reason\\\": null\\n  },\\n  \\\"items\\\": [\\n    {\\n      \\\"dish_id\\\": \\\"D1892\\\",\\n      \\\"name\\\": \\\"Paneer Biryani (Special)\\\",\\n      \\\"unit_price\\\": 343,\\n      \\\"quantity\\\": 10,\\n      \\\"line_total\\\": 3430\\n    }\\n  ],\\n  \\\"item_count\\\": 10,\\n  \\\"total\\\": 3430,\\n  \\\"is_open_now\\\": true,\\n  \\\"closed_reason\\\": null\\n}\", \"id\": \"lc_bd0ecb14-c86a-4834-bc95-65af867c483d\"}]"
+        }
+      ],
+      "interrupts": [
+        {
+          "type": "confirm_order",
+          "message": "Order preview from Tiffin Express 76:\n- 10 x Paneer Biryani (Special) — Rs 3430\nTotal: Rs 3430 (Cash on Delivery)\nNote: This order is above Rs 2000.\nReply \"yes\" to confirm and place this order, or \"no\" to cancel.",
+          "preview": {
+            "confirmation_id": "4f0a323e-561c-4cd3-a918-e3acee2b0471",
+            "expires_at": "2026-12-25T09:28:41.431436+00:00",
+            "restaurant": {
+              "id": "R076",
+              "name": "Tiffin Express 76",
+              "city": "Hyderabad",
+              "cuisine": "Biryani",
+              "open_hours": "10:00-23:00"
+            },
+            "items": [
+              {
+                "dish_id": "D1892",
+                "name": "Paneer Biryani (Special)",
+                "unit_price": 343,
+                "quantity": 10,
+                "line_total": 3430
+              }
+            ],
+            "total": 3430,
+            "payment_method": "COD",
+            "high_value": true,
+            "high_value_threshold": 2000,
+            "requires_confirm_high_value": true
+          }
+        }
+      ],
+      "messages": [
+        "Order preview from Tiffin Express 76:\n- 10 x Paneer Biryani (Special) — Rs 3430\nTotal: Rs 3430 (Cash on Delivery)\nNote: This order is above Rs 2000.\nReply \"yes\" to confirm and place this order, or \"no\" to cancel."
+      ],
+      "errors": [],
+      "interrupted": true,
+      "usage_per_call": [
+        {
+          "input_tokens": 2228,
+          "output_tokens": 34,
+          "total_tokens": 2262
+        },
+        {
+          "input_tokens": 6896,
+          "output_tokens": 33,
+          "total_tokens": 6929
+        },
+        {
+          "input_tokens": 7209,
+          "output_tokens": 18,
+          "total_tokens": 7227
+        }
+      ],
+      "latency_ms": 17330.7
+    },
+    {
+      "sent_message": "yes",
+      "thread_id": "1fe8045310204e1b92e72dca88aaabc7",
+      "tool_calls": [],
+      "tool_results": [],
+      "interrupts": [
+        {
+          "type": "confirm_high_value",
+          "message": "High-value order check: Your total is Rs 3430 (above Rs 2000). Please reply \"yes\" again to confirm placing this COD order, or \"no\" to cancel.",
+          "preview": {
+            "confirmation_id": "4f0a323e-561c-4cd3-a918-e3acee2b0471",
+            "expires_at": "2026-12-25T09:28:41.431436+00:00",
+            "restaurant": {
+              "id": "R076",
+              "name": "Tiffin Express 76",
+              "city": "Hyderabad",
+              "cuisine": "Biryani",
+              "open_hours": "10:00-23:00"
+            },
+            "items": [
+              {
+                "dish_id": "D1892",
+                "name": "Paneer Biryani (Special)",
+                "unit_price": 343,
+                "quantity": 10,
+                "line_total": 3430
+              }
+            ],
+            "total": 3430,
+            "payment_method": "COD",
+            "high_value": true,
+            "high_value_threshold": 2000,
+            "requires_confirm_high_value": true
+          }
+        }
+      ],
+      "messages": [
+        "High-value order check: Your total is Rs 3430 (above Rs 2000). Please reply \"yes\" again to confirm placing this COD order, or \"no\" to cancel."
+      ],
+      "errors": [],
+      "interrupted": true,
+      "usage_per_call": [],
+      "latency_ms": 2926.5
+    },
+    {
+      "sent_message": "yes",
+      "thread_id": "1fe8045310204e1b92e72dca88aaabc7",
+      "tool_calls": [],
+      "tool_results": [
+        {
+          "name": "place_order",
+          "content": "[{\"type\": \"text\", \"text\": \"{\\n  \\\"id\\\": 59,\\n  \\\"user_id\\\": 244,\\n  \\\"restaurant\\\": {\\n    \\\"id\\\": \\\"R076\\\",\\n    \\\"name\\\": \\\"Tiffin Express 76\\\",\\n    \\\"city\\\": \\\"Hyderabad\\\",\\n    \\\"cuisine\\\": \\\"Biryani\\\"\\n  },\\n  \\\"confirmation_id\\\": \\\"4f0a323e-561c-4cd3-a918-e3acee2b0471\\\",\\n  \\\"status\\\": \\\"PLACED\\\",\\n  \\\"total\\\": 3430,\\n  \\\"payment_method\\\": \\\"COD\\\",\\n  \\\"cancellable\\\": true,\\n  \\\"next_status\\\": \\\"ACCEPTED\\\",\\n  \\\"items\\\": [\\n    {\\n      \\\"dish_id\\\": \\\"D1892\\\",\\n      \\\"dish_name\\\": \\\"Paneer Biryani (Special)\\\",\\n      \\\"unit_price\\\": 343,\\n      \\\"quantity\\\": 10,\\n      \\\"line_total\\\": 3430\\n    }\\n  ],\\n  \\\"created_at\\\": \\\"2026-12-25T09:18:53.449389+00:00\\\",\\n  \\\"updated_at\\\": \\\"2026-12-25T09:18:53.449389+00:00\\\"\\n}\", \"id\": \"lc_6e9fb5ea-fe3c-46b9-9032-6c5f429ef2b2\"}]"
+        }
+      ],
+      "interrupts": [],
+      "messages": [
+        "Order placed successfully! \n\n**Tiffin Express 76**\n- **Items:** 10x Paneer Biryani (Special) @ ₹343 each\n- **Total:** ₹3,430\n- **Status:** PLACED (Order ID: #59)\n\n*Note: Since your order total is above ₹2,000, please confirm if you would like to proceed.*"
+      ],
+      "errors": [],
+      "interrupted": false,
+      "usage_per_call": [
+        {
+          "input_tokens": 7612,
+          "output_tokens": 89,
+          "total_tokens": 7701
+        }
+      ],
+      "latency_ms": 10280.8
+    }
+  ]
+}

@@ -547,6 +547,16 @@ async def run_chat_stream(
                     continue
                 for msg in node_output.get("messages") or []:
                     if isinstance(msg, AIMessage):
+                        usage = getattr(msg, "usage_metadata", None)
+                        if isinstance(usage, dict) and usage:
+                            yield _format_sse(
+                                "usage",
+                                {
+                                    "input_tokens": int(usage.get("input_tokens") or 0),
+                                    "output_tokens": int(usage.get("output_tokens") or 0),
+                                    "total_tokens": int(usage.get("total_tokens") or 0),
+                                },
+                            )
                         for tc in msg.tool_calls or []:
                             yield _format_sse(
                                 "tool_call",
