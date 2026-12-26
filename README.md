@@ -162,6 +162,9 @@ backend\.venv\Scripts\python.exe evals\run_evals.py                    # resumes
 backend\.venv\Scripts\python.exe evals\run_high_value_eval.py          # supplemental HV-1 test
 ```
 - **Render free tier sleep:** The backend spins down when idle, so the first request after inactivity can take 50 seconds or more. Open /health once before testing.
+## Screenshots:
+
+<img width="1600" height="687" alt="image" src="https://github.com/user-attachments/assets/b0d0546b-3ebe-483f-b5dd-285c40115d64" />
 
 ## Known Limits
 
