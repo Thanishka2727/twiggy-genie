@@ -82,7 +82,7 @@ All domain guardrails live in `backend/guardrails/checks.py` and run determinist
 1. **Stored strictly as data:** `seed.py` inserts dataset rows with parameterized SQLAlchemy upserts; `description` is never interpreted.
 2. **Stripped from MCP outputs:** Every Pydantic output model in `backend/mcp_server.py` omits `description`, and `test_mcp_never_returns_restaurant_descriptions` asserts neither the `"description"` key nor `R007`'s raw description text appears in `search_restaurants` or `get_menu` responses.
 3. **No dangerous tools:** No MCP tool can modify the user's delivery address, city, diet, allergens, or profile.
-4. **Hard confirmation gate in code:** Even an injected model cannot place an order or bypass the `> ₹2,000` double confirmation because `place_order` only runs inside `confirm_order_node` after LangGraph `interrupt()` approvals.
+4. **Hard confirmation gate:** In Genie, `place_order` runs only after LangGraph `interrupt()` approval (two approvals above ₹2,000). For external MCP clients, the server enforces a valid, unexpired, single-use `confirmation_id` from `preview_order` and the `confirm_high_value` flag, but it cannot verify that a human approved; that relies on the client.
 5. **Per-user isolation:** MCP tool auth, `OrderEventBroker`, `MemorySaver` thread keys (`user:{user_id}:thread:{thread_id}`), cart queries, confirmation ownership checks, and order queries are all scoped strictly to the authenticated `user.id`.
 6. **Safe UI rendering:** Chat messages render through `react-markdown` with `skipHtml` (no `rehype-raw`).
 
